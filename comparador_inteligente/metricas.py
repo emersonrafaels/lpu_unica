@@ -6,6 +6,7 @@ from collections import Counter
 from typing import Any
 
 from .consolidar import oportunidades
+from .nomes import nome_da_analise
 from .schemas import AnaliseConsolidada, GrupoComparacao
 
 CLASSIFICACOES = ["EQUIVALENTE", "EQUIVALENCIA_COMPOSTA", "PARCIALMENTE_EQUIVALENTE", "POSSIVEL_EQUIVALENCIA", "NAO_EQUIVALENTE"]
@@ -55,8 +56,11 @@ def resumo(analise: AnaliseConsolidada, top: int = 15) -> dict[str, Any]:
             if t is None:
                 continue
             comparavel = sum(fn.valor_total_composicao or 0 for g in gs if g.base_comparacao != "NAO_COMPARADO" if (fn := _presente(g, forn)))
+            com_preco = any(t2.valor_unitario is not None or t2.valor_total is not None
+                            for t2 in analise.rastreabilidade if t2.fase == fase and t2.fornecedor == forn)
             forns.append({
                 "fornecedor": forn,
+                "tem_precos": com_preco,
                 "valor_analisado": round(t.valor_agrupado, 2),
                 "total_declarado": t.total_declarado,
                 "diferenca_declarado": round(t.valor_agrupado - t.total_declarado, 2) if t.total_declarado is not None else None,
@@ -89,6 +93,9 @@ def resumo(analise: AnaliseConsolidada, top: int = 15) -> dict[str, Any]:
     divergentes = sorted((g for g in analise.grupos if g.diferenca_percentual_maior_menor is not None),
                          key=lambda g: -(g.diferenca_percentual_maior_menor or 0))
     return {
+        "nome": nome_da_analise(analise),
+        "possui_precos": analise.possui_precos,
+        "arquivos_origem": analise.arquivos_origem or [analise.base_origem],
         "base": analise.base_origem,
         "modelo": analise.modelo,
         "gerado_em": analise.gerado_em,

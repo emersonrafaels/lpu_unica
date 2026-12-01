@@ -11,7 +11,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 DIR_CONFIG = ROOT / "config"
-log = logging.getLogger("lpu_unica")
+log = logging.getLogger("comparador_inteligente")
 
 # Variáveis de ambiente que provam ter credencial de cada provedor (a IARA também aceita só o token de acesso).
 CREDENCIAIS = {

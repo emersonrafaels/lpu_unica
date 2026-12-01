@@ -183,6 +183,7 @@ class RegistroRastreabilidade(BaseModel):
     id_grupo_comparacao: str | None = None
     tipo_registro: str
     justificativa: str
+    arquivo_origem: str = ""
 
 
 class AlertaConciliacao(BaseModel):
@@ -217,3 +218,7 @@ class AnaliseConsolidada(BaseModel):
     alertas: list[AlertaConciliacao]
     divergencias_escopo_modelo: dict[str, list[str]]
     limitacoes: list[str]
+    # BASE_RESULTADO_MATCH_CONTEXTUAL_<BASE> (vazio em resultados antigos: deriva de base_origem)
+    nome_resultado: str = ""
+    arquivos_origem: list[str] = Field(default_factory=list)
+    possui_precos: bool = True

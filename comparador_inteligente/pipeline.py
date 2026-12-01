@@ -19,8 +19,8 @@ from .config import Config, carregar_segredos
 from .consolidar import Consolidador
 from .excel import gerar_excel
 from .llm import Progresso
-from .loader import carregar_base, fases, fornecedores
-from .nomes import EXTENSOES, LEGADO, PREFIXO_RESULTADO, nome_resultado  # noqa: F401 — reexportados
+from .loader import carregar_bases, fases, fornecedores, tem_precos
+from .nomes import EXTENSOES, LEGADO, PREFIXO_RESULTADO, nome_bases, nome_resultado  # noqa: F401 — reexportados
 from .relatorio import salvar_html
 from .schemas import AnaliseConsolidada, ResultadoFaseLLM
 
@@ -46,12 +46,20 @@ class ExecucaoIncompleta(RuntimeError):
     """Alguma fase falhou; as chamadas concluídas ficaram nos checkpoints e a próxima execução retoma dali."""
 
 
-def analisar(base: Path, saida: Path, cfg: Config, aba: str | None = None, simulado: Path | None = None,
-             refazer: bool = False, progresso: Progresso | None = None) -> tuple[Path, Path]:
+def resultado_de(bases: Path | list[Path], nome: str | None = None) -> str:
+    """Nome do resultado: BASE_RESULTADO_MATCH_CONTEXTUAL_<nome informado | base | prefixo comum das bases>."""
+    lista = bases if isinstance(bases, list | tuple) else [bases]
+    return nome_resultado(nome or nome_bases(lista))
+
+
+def analisar(base: Path | list[Path], saida: Path, cfg: Config, aba: str | None = None, simulado: Path | None = None,
+             refazer: bool = False, progresso: Progresso | None = None, nome: str | None = None) -> tuple[Path, Path]:
     """Roda a análise completa e devolve (JSON, Excel); o relatório HTML fica na mesma pasta.
 
     Args:
+        base: uma base com tudo ou várias bases separadas (ex.: uma por fornecedor), que são juntadas.
         progresso: andamento compartilhado (o painel passa o seu para acompanhar e interromper); None cria um novo.
+        nome: nome do resultado (sem o prefixo); None deriva das bases.
 
     Raises:
         ExecucaoIncompleta: alguma fase falhou ou a execução foi interrompida; rodar de novo retoma dos checkpoints.
@@ -61,9 +69,11 @@ def analisar(base: Path, saida: Path, cfg: Config, aba: str | None = None, simul
     prog = progresso or Progresso(saida / ARQ_PROGRESSO)
     if prog.arq is None:
         prog.arq = saida / ARQ_PROGRESSO
-    prog.evento(etapa="carregando base", base=base.name, saida=str(saida), modelo=cfg.modelo if not simulado else f"simulado ({simulado.name})")
+    bases = list(base) if isinstance(base, list | tuple) else [base]
+    prog.evento(etapa="carregando base", base=" + ".join(b.name for b in bases), bases=[b.name for b in bases], saida=str(saida),
+                nome_resultado=resultado_de(bases, nome), modelo=cfg.modelo if not simulado else f"simulado ({simulado.name})")
     try:
-        return _analisar(base, saida, cfg, aba, simulado, refazer, prog, t0)
+        return _analisar(bases, saida, cfg, aba, simulado, refazer, prog, t0, nome)
     except ExecucaoIncompleta:
         prog.evento(status="interrompida" if prog.cancelado.is_set() else "incompleta")
         raise
@@ -72,14 +82,16 @@ def analisar(base: Path, saida: Path, cfg: Config, aba: str | None = None, simul
         raise
 
 
-def _analisar(base: Path, saida: Path, cfg: Config, aba: str | None, simulado: Path | None, refazer: bool, prog: Progresso,
-              t0: float) -> tuple[Path, Path]:
-    registros = carregar_base(base, aba)
+def _analisar(bases: list[Path], saida: Path, cfg: Config, aba: str | None, simulado: Path | None, refazer: bool, prog: Progresso,
+              t0: float, nome: str | None) -> tuple[Path, Path]:
+    registros = carregar_bases(bases, aba)
     lista_fases, lista_forn = fases(registros), fornecedores(registros)
-    log.info("base: %d registros · fornecedores: %s · fases: %s", len(registros), ", ".join(lista_forn), ", ".join(lista_fases))
+    precos = tem_precos(registros)
+    log.info("base: %d registros · fornecedores: %s · fases: %s%s", len(registros), ", ".join(lista_forn), ", ".join(lista_fases),
+             "" if precos else " · sem preços (análise só técnica)")
     if len(lista_forn) != 3:
         log.warning("a base tem %d fornecedores (esperado: 3); a análise segue com todos", len(lista_forn))
-    prog.evento(registros=len(registros), fornecedores=lista_forn, lista_fases=lista_fases)
+    prog.evento(registros=len(registros), fornecedores=lista_forn, lista_fases=lista_fases, tem_precos=precos)
 
     entradas = {}
     for fase in lista_fases:
@@ -128,8 +140,9 @@ def _analisar(base: Path, saida: Path, cfg: Config, aba: str | None, simulado: P
     cons = Consolidador(registros, lista_forn, lista_fases, cfg.score_minimo_sem_validacao)
     for fase in lista_fases:  # consolidação em ordem fixa: numeração dos grupos é estável entre execuções
         cons.fase(fase, resultados[fase])
-    analise = cons.resultado(base.name, modelo)
-    arqs = arquivos_resultado(nome_resultado(base), saida)
+    nome_final = resultado_de(bases, nome)
+    analise = cons.resultado(" + ".join(b.name for b in bases), modelo, nome_final, [b.name for b in bases])
+    arqs = arquivos_resultado(nome_final, saida)
     arq_json = arqs["json"]
     arq_json.write_text(analise.model_dump_json(indent=2), encoding="utf-8")
     prog.evento(etapa="gerando Excel e relatório")
@@ -151,6 +164,6 @@ def excel_de_json(arq_json: Path, saida: Path) -> Path:
     """Regera o Excel e o relatório HTML a partir do JSON do resultado (nomes BASE_RESULTADO_MATCH_CONTEXTUAL_<base>)."""
     analise = carregar_analise(arq_json)
     saida.mkdir(parents=True, exist_ok=True)
-    arqs = arquivos_resultado(nome_resultado(analise.base_origem), saida)
+    arqs = arquivos_resultado(analise.nome_resultado or nome_resultado(analise.base_origem), saida)
     salvar_html(analise, arqs["html"])
     return gerar_excel(analise, arqs["excel"])

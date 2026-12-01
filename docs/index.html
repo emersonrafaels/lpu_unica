@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LPU Única — Match Contextual</title>
+<title>Comparador Inteligente de Orçamentos — Match Contextual</title>
 <style>
 :root {
   --bg: #f7f6f3; --surface: #ffffff; --surface-2: #f0eee9; --text: #1d1d1b; --muted: #5f5e5a; --line: #d9d6cf;
@@ -147,7 +147,7 @@ footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line);
 <body>
 <div class="layout">
 <nav class="toc" aria-label="Sumário">
-  <div class="brand">LPU Única<span>Match Contextual</span></div>
+  <div class="brand">Comparador Inteligente de Orçamentos<span>Match Contextual</span></div>
   <ol>
     <li><a href="#visao">Visão geral</a></li>
     <li><a href="#fluxo">Fluxo de execução</a></li>
@@ -165,10 +165,10 @@ footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line);
 
 <main>
 <header class="hero">
-  <div class="eyebrow">LPU Única · documentação do produto</div>
+  <div class="eyebrow">Comparador Inteligente de Orçamentos · documentação do produto</div>
   <h1>Match Contextual</h1>
   <h2>Caso: Comparação de Orçamentos de Obras - Esther Towers</h2>
-  <p class="lede">Funcionalidade da LPU Única que equaliza as propostas de três fornecedores de uma obra, fase por fase.
+  <p class="lede">Funcionalidade do Comparador Inteligente de Orçamentos que equaliza as propostas de três fornecedores de uma obra, fase por fase.
     Reconhece itens equivalentes pelo contexto técnico (finalidade, material, método, hierarquia), mesmo quando descritos de
     formas diferentes. Também aponta lacunas de escopo e compara preços apenas onde a comparação é válida.</p>
   <div class="io">
@@ -325,7 +325,7 @@ footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line);
     <p>Lê <code>config/settings.toml</code> e exporta
       as chaves de <code>.secrets.toml</code> para o ambiente. Carrega o prompt de sistema de
       <code>config/prompt_sistema.md</code>.</p>
-    <p class="where">lpu_unica/config.py</p>
+    <p class="where">comparador_inteligente/config.py</p>
   </li>
   <li>
     <h4>Leitura da base <span class="tag code">loader.py</span></h4>
@@ -335,7 +335,7 @@ footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line);
       <li>Monta a hierarquia pelo <code>id_item</code> de cada fornecedor e fase: <code>1.1.2</code> é filho de <code>1.1</code>, que é filho de <code>1</code>.</li>
       <li>Marca como <b>agregador</b> todo registro com itens subordinados que têm valor (categorias e subtotais). Agregadores não vão para o modelo.</li>
     </ul>
-    <p class="where">lpu_unica/loader.py</p>
+    <p class="where">comparador_inteligente/loader.py</p>
   </li>
   <li class="model">
     <h4>Match Contextual <span class="tag model">llm.py</span></h4>
@@ -347,7 +347,7 @@ footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line);
       <li><b>principais divergências de escopo</b> da fase.</li>
     </ul>
     <p>Fases pequenas usam uma chamada; fases grandes, o modo dividido (veja <a href="#paralelo">Paralelismo</a>).</p>
-    <p class="where">lpu_unica/llm.py · lpu_unica/schemas.py · config/prompt_sistema.md</p>
+    <p class="where">comparador_inteligente/llm.py · comparador_inteligente/schemas.py · config/prompt_sistema.md</p>
   </li>
   <li>
     <h4>Consolidação <span class="tag code">consolidar.py</span></h4>
@@ -359,19 +359,19 @@ footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line);
       <li>Concilia o valor de cada categoria com a soma dos filhos, e o total geral com a soma dos itens analisados.</li>
       <li>Verificação final: nenhum registro em dois lugares, nenhum fora da rastreabilidade, totais batendo.</li>
     </ul>
-    <p class="where">lpu_unica/consolidar.py</p>
+    <p class="where">comparador_inteligente/consolidar.py</p>
   </li>
   <li>
     <h4>JSON e Excel <span class="tag code">excel.py</span></h4>
     <p>Grava <code>BASE_RESULTADO_MATCH_CONTEXTUAL_&lt;BASE&gt;.json</code> (a fonte de verdade) e gera o Excel a partir dele. Por isso, dá para
       regenerar só o Excel com <code>python main.py --excel …json</code>, sem chamar o modelo.</p>
-    <p class="where">lpu_unica/pipeline.py · lpu_unica/excel.py</p>
+    <p class="where">comparador_inteligente/pipeline.py · comparador_inteligente/excel.py</p>
   </li>
   <li>
     <h4>Verificação do arquivo <span class="tag code">verificacao.py</span></h4>
     <p>Reabre o .xlsx, confere as abas obrigatórias, os parênteses das fórmulas e as referências entre abas. Se encontrar
       problema, o programa termina com código 1.</p>
-    <p class="where">lpu_unica/verificacao.py</p>
+    <p class="where">comparador_inteligente/verificacao.py</p>
   </li>
 </ol>
 </section>
@@ -623,15 +623,23 @@ python main.py --painel                               <span class="c"># painel w
 <!-- ============================================================ -->
 <section id="entrada">
 <h2>Base de entrada</h2>
-<p>Uma planilha ou CSV com uma linha por item de proposta. São obrigatórias <code>fornecedor</code>, <code>fase</code> e
-  <code>descricao</code>; as demais são recomendadas. O cabeçalho pode estar em qualquer uma das 30 primeiras linhas.</p>
+<p>Planilhas ou CSV com uma linha por item de proposta: <b>uma base com tudo ou várias bases separadas</b> (ex.: uma por
+  fornecedor), juntadas numa só análise. Dois formatos são aceitos:</p>
+<ul>
+  <li><b>Com preços:</b> <code>id;fornecedor;fase;id_item;descricao;especificacoes_do_edital;unidade_medida;qtd;valor_unitario;valor_total</code>.</li>
+  <li><b>Sem preços:</b> <code>id;fornecedor;fase;id_item;descricao;especificacoes_do_edital;unidade_medida;qtd</code>. A análise é só técnica
+    (equivalência, cobertura e diferenças de escopo e de quantidade), e categorias e subtotais são reconhecidos pela quantidade.</li>
+</ul>
+<p>Obrigatória é só a <code>descricao</code>, mais pelo menos duas das outras colunas. Sem <code>fornecedor</code>, o nome do arquivo vira
+  o fornecedor; sem <code>fase</code>, tudo fica em “Fase única”. Ids repetidos entre arquivos ganham o prefixo do arquivo (B1-, B2-…).
+  O cabeçalho pode estar em qualquer uma das 30 primeiras linhas.</p>
 <div class="tablewrap">
 <table>
   <thead><tr><th>Coluna</th><th>Também aceita</th><th>Observação</th></tr></thead>
   <tbody>
     <tr><td><code>id</code></td><td>id_registro</td><td>identificador do registro; se faltar, usa o número da linha</td></tr>
-    <tr><td><code>fornecedor</code></td><td>empresa, proponente, licitante</td><td>obrigatória</td></tr>
-    <tr><td><code>fase</code></td><td>etapa</td><td>obrigatória; “1”, “fase 1” e “Fase 1” são a mesma fase</td></tr>
+    <tr><td><code>fornecedor</code></td><td>empresa, proponente, licitante</td><td>sem ela, o nome do arquivo</td></tr>
+    <tr><td><code>fase</code></td><td>etapa</td><td>“1”, “fase 1” e “Fase 1” são a mesma fase; sem ela, “Fase única”</td></tr>
     <tr><td><code>id_item</code></td><td>item, codigo_item</td><td>define a hierarquia (1 › 1.1 › 1.1.2)</td></tr>
     <tr><td><code>descricao</code></td><td>servico, discriminacao</td><td>obrigatória</td></tr>
     <tr><td><code>especificacoes_do_edital</code></td><td>especificacoes</td><td>enviada ao modelo como contexto técnico</td></tr>
@@ -639,6 +647,7 @@ python main.py --painel                               <span class="c"># painel w
     <tr><td><code>qtd</code></td><td>quantidade, qtde</td><td rowspan="3">aceita <code>1.234,56</code>, <code>R$ 1.234,56</code> e <code>1234.56</code></td></tr>
     <tr><td><code>valor_unitario</code></td><td>preco_unitario</td></tr>
     <tr><td><code>valor_total</code></td><td>preco_total, total</td></tr>
+    <tr><td colspan="3" class="muted">valor_unitario e valor_total são opcionais: sem eles, a análise é só técnica.</td></tr>
   </tbody>
 </table>
 </div>
@@ -654,7 +663,7 @@ config/<br>
 ├── settings.toml <span class="d"> — execução, modelo, paralelismo, análise</span><br>
 ├── prompt_sistema.md <span class="d"> — instruções do analista técnico</span><br>
 └── .secrets.toml <span class="d"> — chaves de API (fora do git)</span><br>
-lpu_unica/<br>
+comparador_inteligente/<br>
 ├── loader.py <span class="d"> — leitura da base e hierarquia</span><br>
 ├── llm.py <span class="d"> — chamadas ao modelo, paralelismo e checkpoints</span><br>
 ├── schemas.py <span class="d"> — contratos: resposta do modelo e JSON final</span><br>
@@ -670,7 +679,7 @@ tests/ <span class="d"> — leitura, consolidação, Excel, paralelismo e retoma
   provedor falso que mede a concorrência e simula falhas.</p>
 </section>
 
-<footer>LPU Única · Match Contextual · tempos medidos com a base fictícia de exemplo.</footer>
+<footer>Comparador Inteligente de Orçamentos · Match Contextual · tempos medidos com a base fictícia de exemplo.</footer>
 </main>
 </div>
 </body>

@@ -21,7 +21,7 @@ from typing import Any
 
 from ..llm import Progresso
 
-log = logging.getLogger("lpu_unica.painel")
+log = logging.getLogger("comparador_inteligente.painel")
 
 EXECUTANDO, CONCLUIDA, INCOMPLETA, INTERROMPIDA, FALHOU = "executando", "concluida", "incompleta", "interrompida", "falhou"
 MANTER_TERMINADAS = 5
@@ -46,7 +46,7 @@ class _ColetorLog(logging.Handler):
 
 @dataclass
 class Execucao:
-    base: Path
+    bases: list[Path]
     saida: Path
     parametros: dict[str, Any]
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
@@ -70,7 +70,7 @@ class Execucao:
 
     def snapshot(self) -> dict[str, Any]:
         return {
-            "id": self.id, "status": self.status, "erro": self.erro, "base": self.base.name, "resultado_id": self.saida.name,
+            "id": self.id, "status": self.status, "erro": self.erro, "base": " + ".join(b.name for b in self.bases), "bases": [b.name for b in self.bases], "resultado_id": self.saida.name,
             "iniciado_em": self.iniciado_em, "parametros": self.parametros,
             "decorrido_s": round((self._fim or time.perf_counter()) - self._inicio, 1),
             "interrompendo": self.progresso.cancelado.is_set() and not self.terminada,
@@ -96,7 +96,7 @@ class RegistroExecucoes:
 
         def alvo() -> None:
             coletor = _ColetorLog(ex.logs)
-            raiz = logging.getLogger("lpu_unica")
+            raiz = logging.getLogger("comparador_inteligente")
             raiz.addHandler(coletor)
             if raiz.level == logging.NOTSET or raiz.level > logging.INFO:
                 raiz.setLevel(logging.INFO)

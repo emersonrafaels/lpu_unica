@@ -26,7 +26,7 @@ type Theme = "auto" | "light" | "dark";
 function useTheme() {
   const [theme, setTheme] = useState<Theme>(() => {
     try {
-      return (localStorage.getItem("lpu-theme") as Theme) || "auto";
+      return (localStorage.getItem("comparador-theme") as Theme) || "auto";
     } catch {
       return "auto";
     }
@@ -36,7 +36,7 @@ function useTheme() {
     if (theme === "auto") root.removeAttribute("data-theme");
     else root.setAttribute("data-theme", theme);
     try {
-      localStorage.setItem("lpu-theme", theme);
+      localStorage.setItem("comparador-theme", theme);
     } catch {
       /* armazenamento indisponível */
     }
@@ -92,7 +92,7 @@ export function App() {
             <img className="brand-logo" src={itauLogo} alt="Itaú" width={36} height={36} />
             <span className="brand-divider" aria-hidden />
             <div>
-              <h1>LPU Única</h1>
+              <h1>Comparador Inteligente de Orçamentos</h1>
               <small>
                 Match Contextual · comparativo de propostas{config && <> · v{config.versao}</>}
               </small>

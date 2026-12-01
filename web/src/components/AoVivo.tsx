@@ -66,10 +66,13 @@ export function AoVivo({ ex, onInterromper }: { ex: Execucao; onInterromper: () 
         <div className="card-head" style={{ marginBottom: 0 }}>
           <div>
             <h3 className="row">
-              Execução · {ex.base} <StatusTag status={ex.status} />
+              Execução · {ex.bases.length > 1 ? `${ex.bases.length} bases` : ex.base} <StatusTag status={ex.status} />
               {ex.interrompendo && <span className="status-tag tom-atencao">interrompendo…</span>}
             </h3>
             <p>
+              <span className="mono">{ex.resultado_id}</span>
+              {ex.bases.length > 1 && <> · {ex.bases.join(", ")}</>}
+              <br />
               {ex.parametros.modelo} · effort {ex.parametros.effort || "padrão"} · até {ex.parametros.max_paralelo} chamadas simultâneas ·
               divide por disciplina acima de {ex.parametros.paralelizar_acima} registros{ex.parametros.refazer ? " · ignorando checkpoints" : ""}
             </p>

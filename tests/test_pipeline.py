@@ -9,13 +9,13 @@ from pathlib import Path
 import openpyxl
 import pytest
 
-from lpu_unica.config import carregar_config
-from lpu_unica.consolidar import Consolidador, normalizar_unidade
-from lpu_unica.excel import gerar_excel
-from lpu_unica.loader import carregar_base, detectar_decimal_virgula, fases, fornecedores, para_numero
-from lpu_unica.pipeline import analisar
-from lpu_unica.schemas import ResultadoFaseLLM
-from lpu_unica.verificacao import verificar_xlsx
+from comparador_inteligente.config import carregar_config
+from comparador_inteligente.consolidar import Consolidador, normalizar_unidade
+from comparador_inteligente.excel import gerar_excel
+from comparador_inteligente.loader import carregar_base, detectar_decimal_virgula, fases, fornecedores, para_numero
+from comparador_inteligente.pipeline import analisar
+from comparador_inteligente.schemas import ResultadoFaseLLM
+from comparador_inteligente.verificacao import verificar_xlsx
 
 EX = Path(__file__).resolve().parent.parent / "exemplos"
 BASE, SIMULADO = EX / "base_ficticia.csv", EX / "respostas_simuladas.json"
@@ -203,7 +203,7 @@ def test_pipeline_cli_simulado(tmp_path):
 
 
 def test_nome_resultado():
-    from lpu_unica.pipeline import nome_resultado
+    from comparador_inteligente.pipeline import nome_resultado
 
     assert nome_resultado("dados/base_ficticia.csv") == "BASE_RESULTADO_MATCH_CONTEXTUAL_BASE_FICTICIA"
     assert nome_resultado("Propostas Reforma Agência 123 (v2).xlsx") == "BASE_RESULTADO_MATCH_CONTEXTUAL_PROPOSTAS_REFORMA_AGENCIA_123_V2"

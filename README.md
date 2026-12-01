@@ -1,6 +1,6 @@
-# LPU Única: Match Contextual
+# Comparador Inteligente de Orçamentos: Match Contextual
 
-O **Match Contextual** é a funcionalidade da LPU Única que reconhece itens equivalentes entre fornecedores
+O **Match Contextual** é a funcionalidade do Comparador Inteligente de Orçamentos que reconhece itens equivalentes entre fornecedores
 pelo contexto técnico, e não pelo texto ou pelo código do item. Ela equaliza as propostas de três fornecedores (por fase) e gera o resultado `BASE_RESULTADO_MATCH_CONTEXTUAL_<BASE>` (Excel com 7 abas, relatório HTML e JSON). O Excel tem as abas: Resumo Executivo,
 Comparativo por fase, Itens Exclusivos, Divergências Técnicas, Validação Humana e Rastreabilidade.
 
@@ -14,7 +14,7 @@ base (.xlsx/.csv) ──► loader ──► modelo de linguagem, por fase ─�
 
 - **O modelo só agrupa ids.** Ele classifica equivalência, cobertura e comparabilidade e escreve a justificativa.
   Preços, quantidades e descrições são copiados da base pelo Python. Por isso não há como o modelo inventar números.
-- **Proteções determinísticas** ([lpu_unica/consolidar.py](lpu_unica/consolidar.py)): cada registro fica em um único lugar
+- **Proteções determinísticas** ([comparador_inteligente/consolidar.py](comparador_inteligente/consolidar.py)): cada registro fica em um único lugar
   (grupo, excluído ou agregador). Ids duplicados, inexistentes ou de outra fase são descartados com alerta. Registros
   esquecidos pelo modelo viram grupos "não classificados", com validação humana. Unidades diferentes bloqueiam a
   comparação direta. Valor ausente fica vazio, nunca zero.
@@ -42,15 +42,17 @@ python -m venv .venv && .venv/Scripts/pip install -r requirements.txt
 
 .venv/Scripts/python main.py                       # usa [execucao] do settings.toml ou o único arquivo em dados/
 .venv/Scripts/python main.py dados/propostas.xlsx --abrir                 # analisa e abre o Excel
+.venv/Scripts/python main.py dados/alfa.xlsx dados/beta.xlsx dados/gama.csv --nome REFORMA   # várias bases, juntadas
+.venv/Scripts/python main.py dados/obra_x/                                  # todas as bases da pasta
 .venv/Scripts/python main.py --excel saida/BASE_RESULTADO_MATCH_CONTEXTUAL_PROPOSTAS/BASE_RESULTADO_MATCH_CONTEXTUAL_PROPOSTAS.json   # só regenera o Excel e o HTML
 
 # equivalente via módulo:
-.venv/Scripts/python -m lpu_unica analisar dados/propostas.xlsx           # → saida/BASE_RESULTADO_MATCH_CONTEXTUAL_PROPOSTAS/
-.venv/Scripts/python -m lpu_unica analisar dados/propostas.xlsx --aba Base --modelo anthropic:claude-sonnet-5-5
-.venv/Scripts/python -m lpu_unica excel saida/BASE_RESULTADO_MATCH_CONTEXTUAL_PROPOSTAS/BASE_RESULTADO_MATCH_CONTEXTUAL_PROPOSTAS.json
+.venv/Scripts/python -m comparador_inteligente analisar dados/propostas.xlsx           # → saida/BASE_RESULTADO_MATCH_CONTEXTUAL_PROPOSTAS/
+.venv/Scripts/python -m comparador_inteligente analisar dados/propostas.xlsx --aba Base --modelo anthropic:claude-sonnet-5-5
+.venv/Scripts/python -m comparador_inteligente excel saida/BASE_RESULTADO_MATCH_CONTEXTUAL_PROPOSTAS/BASE_RESULTADO_MATCH_CONTEXTUAL_PROPOSTAS.json
 
 # sem chamar o modelo (base e respostas fictícias de exemplo):
-.venv/Scripts/python -m lpu_unica analisar exemplos/base_ficticia.csv --simulado exemplos/respostas_simuladas.json
+.venv/Scripts/python -m comparador_inteligente analisar exemplos/base_ficticia.csv --simulado exemplos/respostas_simuladas.json
 ```
 
 Os resultados se chamam sempre `BASE_RESULTADO_MATCH_CONTEXTUAL_<NOME_DA_BASE>`, em maiúsculas e sem acentos: `base_ficticia.csv` gera
@@ -88,7 +90,7 @@ O painel deriva do painel do Golden Dataset (mesmo tema, componentes e arquitetu
 - **Histórico**: todos os resultados em `saida/`, inclusive os gerados pelo `main.py`, com exportação.
 
 O build do frontend (`web/dist`) é gerado na primeira vez que o painel sobe (precisa de Node/npm só nessa hora).
-Desenvolvimento: `python -m lpu_unica.painel` em um terminal e `cd web && npm run dev` em outro.
+Desenvolvimento: `python -m comparador_inteligente.painel` em um terminal e `cd web && npm run dev` em outro.
 
 ## Dentro do Itaú (IARA GenAI)
 
@@ -108,10 +110,35 @@ estruturada.
   prompt.
 - Se o backend recusar o `reasoning_effort`, a chamada segue sem ele.
 
-A base precisa ter, no mínimo, as colunas `fornecedor`, `fase` e `descricao`. Também são reconhecidas: `id`, `id_item`,
-`especificacoes_do_edital`, `unidade_medida`, `qtd`, `valor_unitario` e `valor_total`, além de variações usuais
-(`item`, `quantidade`, `preço unitário`...). Colunas extras são enviadas ao modelo como contexto. Números no formato
-brasileiro (`1.234,56`) são detectados pelo arquivo inteiro.
+## Bases de entrada
+
+Dois formatos são aceitos (planilha .xlsx/.xlsm ou CSV com `;`, `,`, tab ou `|`):
+
+| Formato | Colunas | Análise |
+|---|---|---|
+| Com preços | `id;fornecedor;fase;id_item;descricao;especificacoes_do_edital;unidade_medida;qtd;valor_unitario;valor_total` | equivalência técnica + comparação de preços |
+| Sem preços | `id;fornecedor;fase;id_item;descricao;especificacoes_do_edital;unidade_medida;qtd` | só técnica: equivalência, cobertura e diferenças de escopo e de quantidade |
+
+- **Uma base ou várias.** Pode ser uma base com tudo ou várias bases separadas (ex.: uma por fornecedor ou por fase),
+  que são juntadas numa só análise: `python main.py dados/alfa.xlsx dados/beta.xlsx dados/gama.csv`, `python main.py dados/obra_x/`
+  (todas as bases da pasta) ou várias bases marcadas ou enviadas juntas no painel.
+  - Ids que se repetem entre os arquivos ganham o prefixo do arquivo (`B1-`, `B2-`...).
+  - A aba Rastreabilidade do Excel indica o arquivo de origem de cada registro.
+  - O nome do resultado é o início comum dos nomes dos arquivos (`proposta_alfa` + `proposta_beta` → `..._PROPOSTA`) ou o informado
+    em `--nome`.
+- **Colunas obrigatórias.** Obrigatória é só a `descricao`, mais pelo menos duas das outras colunas.
+  - Sem a coluna `fornecedor`, o nome do arquivo vira o fornecedor (útil com uma base por fornecedor).
+  - Sem a coluna `fase`, tudo fica em "Fase única".
+- **Sem preços.** Categorias e subtotais são reconhecidos pela quantidade: título sem `qtd` com subitens que têm `qtd`.
+  Menor preço, oportunidades e conciliação de valores não se aplicam, e a falta de preço não manda grupos para validação humana.
+  Uma base mista também funciona: os fornecedores sem preço entram só na equivalência técnica.
+- **Outros nomes de coluna.** Variações usuais também são reconhecidas (`item`, `quantidade`, `preço unitário`...).
+- **Colunas extras.** São enviadas ao modelo como contexto.
+- **Números.** O formato brasileiro (`1.234,56`) é detectado pelo arquivo inteiro.
+
+Exemplos: [exemplos/base_ficticia.csv](exemplos/base_ficticia.csv) (com preços),
+[exemplos/base_ficticia_sem_precos.csv](exemplos/base_ficticia_sem_precos.csv) e
+[exemplos/bases_separadas/](exemplos/bases_separadas/) (uma base por fornecedor).
 
 As respostas do modelo ficam em `saida/BASE_RESULTADO_MATCH_CONTEXTUAL_<BASE>/cache_llm/`: rodar de novo a mesma base com o mesmo prompt não gera custo.
 

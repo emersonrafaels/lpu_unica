@@ -171,7 +171,11 @@ function ConteudoResultado(props: {
   const g = r.geral;
   const pf = r.por_fase.find((x) => x.fase === fase) ?? r.por_fase[0];
   const forns = r.fornecedores;
-  const menorValor = pf ? [...pf.fornecedores].filter((f) => f.valor_analisado).sort((a, b) => a.valor_analisado - b.valor_analisado)[0] : undefined;
+  const menorValor = pf
+    ? [...pf.fornecedores].filter((f) => f.valor_analisado && f.tem_precos).sort((a, b) => a.valor_analisado - b.valor_analisado)[0]
+    : undefined;
+  const semPrecos = !r.possui_precos;
+  const fornSemPreco = [...new Set(r.por_fase.flatMap((x) => x.fornecedores.filter((f) => !f.tem_precos).map((f) => f.fornecedor)))];
   const ex = dados.execucao;
   const linhaForn = (rot: string, info: string, valor: ReactNode, cor?: string) => (
     <>
@@ -192,7 +196,7 @@ function ConteudoResultado(props: {
               {dados.nome}
             </h3>
             <p>
-              Base {r.base} · gerado em {dataHora(r.gerado_em)} · modelo {r.modelo} · fornecedores: {forns.join(", ")}
+              {r.arquivos_origem.length > 1 ? `${r.arquivos_origem.length} bases (${r.arquivos_origem.join(", ")})` : `Base ${r.base}`} · gerado em {dataHora(r.gerado_em)} · modelo {r.modelo} · fornecedores: {forns.join(", ")}
               {ex.duracao_s != null && ` · execução em ${duracao(ex.duracao_s)}`}
               {ex.chamadas_api != null && ` · ${num(ex.chamadas_api)} chamadas à API, ${num(ex.chamadas_cache)} de checkpoint`}
             </p>
@@ -203,6 +207,23 @@ function ConteudoResultado(props: {
           </div>
         </div>
       </section>
+
+      {semPrecos && (
+        <Notice>
+          <span>
+            <b>Base sem preços: análise só técnica.</b> As bases trazem quantidades, mas não valor unitário nem valor total. Os grupos mostram
+            equivalência, cobertura e diferenças de escopo e de quantidade entre os fornecedores. Menor preço, oportunidades e conciliação de valores não se
+            aplicam.
+          </span>
+        </Notice>
+      )}
+      {!semPrecos && fornSemPreco.length > 0 && (
+        <Notice>
+          <span>
+            <b>Fornecedor(es) sem preços: {fornSemPreco.join(", ")}.</b> Eles entram na equivalência técnica, mas não na comparação de preços.
+          </span>
+        </Notice>
+      )}
 
       <div className="kpis kpis-6">
         <Kpi label="Registros analisados" info={DICA.registros} value={num(g.registros)} sub={`${num(g.registros_agrupados)} em grupos comparativos`} />
@@ -215,7 +236,11 @@ function ConteudoResultado(props: {
           value={num(g.validacao_humana)}
           sub={`${num(g.alertas)} alertas de conciliação · score médio ${num(g.score_medio, 1)}`}
         />
-        <Kpi label="Excedente sobre o menor preço" info={DICA.excedente} value={brlCurto(g.excedente_total)} sub="itens comparáveis acima do menor preço" highlight />
+        {semPrecos ? (
+          <Kpi label="Excedente sobre o menor preço" info={DICA.excedente} value="—" sub="base sem preços: não se aplica" />
+        ) : (
+          <Kpi label="Excedente sobre o menor preço" info={DICA.excedente} value={brlCurto(g.excedente_total)} sub="itens comparáveis acima do menor preço" highlight />
+        )}
       </div>
 
       <div className="row" style={{ justifyContent: "space-between" }}>
@@ -246,17 +271,23 @@ function ConteudoResultado(props: {
                     </span>
                   )}
                 </h4>
-                <div className="big" title={DICA.valorAnalisado}>
-                  {brl(f.valor_analisado)}
-                </div>
+                {f.tem_precos ? (
+                  <div className="big" title={DICA.valorAnalisado}>
+                    {brl(f.valor_analisado)}
+                  </div>
+                ) : (
+                  <div className="big" title="Base sem preços para este fornecedor: só a equivalência técnica é analisada.">
+                    {num(f.registros_agrupados)} <span className="small muted">itens comparados · sem preços</span>
+                  </div>
+                )}
                 <dl>
-                  {linhaForn("Total declarado", DICA.declarado, brl(f.total_declarado))}
-                  {linhaForn("Analisado − declarado", DICA.diferenca, brl(f.diferenca_declarado), f.diferenca_declarado ? "var(--critical)" : undefined)}
-                  {linhaForn("% financeiramente comparável", DICA.comparavel, pct(f.pct_comparavel))}
+                  {f.tem_precos && linhaForn("Total declarado", DICA.declarado, brl(f.total_declarado))}
+                  {f.tem_precos && linhaForn("Analisado − declarado", DICA.diferenca, brl(f.diferenca_declarado), f.diferenca_declarado ? "var(--critical)" : undefined)}
+                  {f.tem_precos && linhaForn("% financeiramente comparável", DICA.comparavel, pct(f.pct_comparavel))}
                   {linhaForn("Grupos em que está presente", DICA.presente, num(f.grupos_presente))}
                   {linhaForn("Vezes com o menor preço", DICA.menorPreco, num(f.vezes_menor_preco))}
                   {linhaForn("Itens exclusivos", DICA.exclusivos, num(f.exclusivos))}
-                  {linhaForn("Excedente sobre o menor preço", DICA.excedenteForn, brl(f.excedente_sobre_menor_preco))}
+                  {f.tem_precos && linhaForn("Excedente sobre o menor preço", DICA.excedenteForn, brl(f.excedente_sobre_menor_preco))}
                 </dl>
               </div>
             ))}
@@ -264,13 +295,32 @@ function ConteudoResultado(props: {
 
           <div className="grid grid-2">
             <div className="card">
-              <div className="card-head">
-                <Titulo texto="Valor das propostas (itens analisados)" info={DICA.valorPropostas} />
-              </div>
-              <HBars
-                itens={pf.fornecedores.map((f) => ({ rotulo: f.fornecedor, valor: f.valor_analisado, cor: corFornecedor(forns, f.fornecedor) }))}
-                fmt={brl}
-              />
+              {semPrecos ? (
+                <>
+                  <div className="card-head">
+                    <Titulo texto="Itens comparados por fornecedor" info="Registros de cada fornecedor que entraram em grupos comparativos (sem categorias e subtotais)." />
+                  </div>
+                  <HBars
+                    itens={pf.fornecedores.map((f) => ({ rotulo: f.fornecedor, valor: f.registros_agrupados, cor: corFornecedor(forns, f.fornecedor) }))}
+                    fmt={(v) => num(v)}
+                  />
+                </>
+              ) : (
+                <>
+                  <div className="card-head">
+                    <Titulo texto="Valor das propostas (itens analisados)" info={DICA.valorPropostas} />
+                  </div>
+                  <HBars
+                    itens={pf.fornecedores.map((f) => ({
+                      rotulo: f.fornecedor,
+                      valor: f.tem_precos ? f.valor_analisado : null,
+                      cor: corFornecedor(forns, f.fornecedor),
+                      titulo: f.tem_precos ? undefined : "sem preços na base",
+                    }))}
+                    fmt={(v) => (v == null ? "sem preços" : brl(v))}
+                  />
+                </>
+              )}
             </div>
             <div className="card stack">
               <div>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { ArquivoBase, Execucao, PainelConfig, ResultadoCompleto, ResultadoResumoLista } from "./types";
+import type { ArquivoBase, Execucao, InfoBase, PainelConfig, ResultadoCompleto, ResultadoResumoLista } from "./types";
 
 /** Chama a API e devolve o JSON; erros HTTP viram `Error` com o `detail` da API. */
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -21,7 +21,10 @@ const post = <T,>(path: string, body?: unknown) =>
   request<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 
 export interface ParametrosExecucao {
-  base: string;
+  /** uma ou várias bases (juntadas na análise) */
+  bases: string[];
+  /** nome do resultado, sem o prefixo BASE_RESULTADO_MATCH_CONTEXTUAL_ (vazio = derivado das bases) */
+  nome: string | null;
   aba: string | null;
   modelo: string | null;
   effort: string | null;
@@ -37,6 +40,9 @@ export const api = {
   config: () => request<PainelConfig>("/config"),
   bases: () => request<{ bases: ArquivoBase[]; simulados: ArquivoBase[] }>("/bases"),
   abas: (caminho: string) => request<string[]>(`/bases/abas?caminho=${enc(caminho)}`),
+  info: (caminho: string, aba?: string | null) => request<InfoBase>(`/bases/info?caminho=${enc(caminho)}${aba ? `&aba=${enc(aba)}` : ""}`),
+  nomeResultado: (bases: string[], nome?: string | null) =>
+    request<{ nome: string }>(`/nome-resultado?${bases.map((b) => `bases=${enc(b)}`).join("&")}${nome ? `&nome=${enc(nome)}` : ""}`),
   upload: (nome: string, conteudoBase64: string) => post<ArquivoBase>("/bases/upload", { nome, conteudo_base64: conteudoBase64 }),
   iniciar: (p: ParametrosExecucao) => post<Execucao>("/execucoes", p),
   execucao: (id: string) => request<Execucao>(`/execucoes/${enc(id)}`),

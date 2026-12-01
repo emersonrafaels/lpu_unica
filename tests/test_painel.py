@@ -8,8 +8,8 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from lpu_unica import providers
-from lpu_unica.painel import app as painel_app
+from comparador_inteligente import providers
+from comparador_inteligente.painel import app as painel_app
 from tests.test_paralelo import Falso
 
 BASE = "exemplos/base_ficticia.csv"
@@ -99,3 +99,31 @@ def test_upload_e_caminhos_protegidos(cliente):
     assert cliente.post("/api/bases/upload", json={"nome": "x.exe", "conteudo_base64": "AA=="}).status_code == 400
     assert cliente.post("/api/execucoes", json={"base": "../config/.secrets.toml"}).status_code == 404
     assert cliente.get("/api/resultados/..%2Fconfig/arquivo/json").status_code in (400, 404)
+
+
+def test_varias_bases_sem_precos_pelo_painel(cliente, tmp_path, monkeypatch):
+    """Envia 3 bases (uma por fornecedor, sem preços), confere o aviso da base, o nome do resultado e a execução."""
+    import csv
+
+    linhas = list(csv.DictReader((painel_app.ROOT / BASE).read_text(encoding="utf-8-sig").splitlines(), delimiter=";"))
+    colunas = ["id", "fornecedor", "fase", "id_item", "descricao", "especificacoes_do_edital", "unidade_medida", "qtd"]
+    enviados = []
+    for forn in dict.fromkeys(l["fornecedor"] for l in linhas):
+        texto = ";".join(colunas) + "\n" + "\n".join(";".join(l[c] for c in colunas) for l in linhas if l["fornecedor"] == forn)
+        r = cliente.post("/api/bases/upload", json={"nome": f"orcamento_{forn.split()[1].lower()}.csv",
+                                                    "conteudo_base64": base64.b64encode(texto.encode()).decode()})
+        enviados.append(r.json()["caminho"])
+    info = cliente.get("/api/bases/info", params={"caminho": enviados[0]}).json()
+    assert info["tem_precos"] is False and len(info["fornecedores"]) == 1
+    assert cliente.get("/api/nome-resultado", params={"bases": enviados}).json()["nome"] == "BASE_RESULTADO_MATCH_CONTEXTUAL_ORCAMENTO"
+    nome = cliente.get("/api/nome-resultado", params={"bases": enviados, "nome": "Reforma Sé"}).json()["nome"]
+    assert nome == "BASE_RESULTADO_MATCH_CONTEXTUAL_REFORMA_SE"
+
+    ex = cliente.post("/api/execucoes", json={"bases": enviados, "simulado": SIMULADO, "nome": "Reforma Sé"}).json()
+    ex = _esperar(cliente, ex["id"])
+    assert ex["status"] == "concluida", ex["erro"]
+    assert ex["resultado_id"] == nome and len(ex["bases"]) == 3
+    r = cliente.get(f"/api/resultados/{nome}").json()
+    assert r["resumo"]["possui_precos"] is False and len(r["resumo"]["arquivos_origem"]) == 3
+    assert all(not f["tem_precos"] for pf in r["resumo"]["por_fase"] for f in pf["fornecedores"])
+    assert f'filename="{nome}.xlsx"' in cliente.get(f"/api/resultados/{nome}/arquivo/excel").headers["content-disposition"]

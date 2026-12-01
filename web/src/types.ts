@@ -1,4 +1,4 @@
-/** Tipos das respostas da API do painel (lpu_unica/painel/app.py). */
+/** Tipos das respostas da API do painel (comparador_inteligente/painel/app.py). */
 
 export interface Provedor {
   nome: string;
@@ -29,6 +29,19 @@ export interface ArquivoBase {
   pasta: string;
   tamanho: number;
   modificado: string;
+}
+
+/** Resumo de uma base (GET /api/bases/info) para avisar antes de executar. */
+export interface InfoBase {
+  colunas?: string[];
+  extras?: string[];
+  registros?: number;
+  fornecedores?: string[];
+  fases?: string[];
+  tem_precos?: boolean;
+  fornecedor_pelo_arquivo?: boolean;
+  fase_unica?: boolean;
+  erro?: string;
 }
 
 export type StatusChamada = "na_fila" | "executando" | "concluida" | "checkpoint" | "falhou" | "interrompida";
@@ -90,6 +103,7 @@ export interface Execucao {
   status: StatusExecucao;
   erro: string | null;
   base: string;
+  bases: string[];
   resultado_id: string;
   iniciado_em: string;
   decorrido_s: number;
@@ -103,6 +117,8 @@ export interface ResultadoResumoLista {
   id: string;
   /** BASE_RESULTADO_MATCH_CONTEXTUAL_<BASE> */
   nome: string;
+  possui_precos: boolean;
+  arquivos_origem: string[];
   base: string;
   gerado_em: string;
   modelo: string;
@@ -119,6 +135,7 @@ export interface ResultadoResumoLista {
 
 export interface FornecedorFase {
   fornecedor: string;
+  tem_precos: boolean;
   valor_analisado: number;
   total_declarado: number | null;
   diferenca_declarado: number | null;
@@ -186,6 +203,9 @@ export interface Alerta {
 }
 
 export interface Resumo {
+  nome: string;
+  possui_precos: boolean;
+  arquivos_origem: string[];
   base: string;
   modelo: string;
   gerado_em: string;

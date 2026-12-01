@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-// Em desenvolvimento, /api e /guia vão para o backend FastAPI (python -m lpu_unica.painel).
+// Em desenvolvimento, /api e /guia vão para o backend FastAPI (python -m comparador_inteligente.painel).
 export default defineConfig({
   plugins: [react()],
   server: {

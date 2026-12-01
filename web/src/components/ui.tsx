@@ -85,7 +85,7 @@ export function Rotulo({ texto, info }: { texto: ReactNode; info?: ReactNode }) 
  * navegador por `id`.
  */
 export function InfoBox({ id, titulo, children }: { id: string; titulo: ReactNode; children: ReactNode }) {
-  const chave = `lpu-infobox-${id}`;
+  const chave = `comparador-infobox-${id}`;
   const [aberta, setAberta] = useState(() => {
     try {
       return localStorage.getItem(chave) !== "0";

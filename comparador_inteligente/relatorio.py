@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .metricas import CLASSIFICACOES, COBERTURAS, resumo
-from .nomes import nome_resultado
+from .nomes import nome_da_analise
 from .schemas import AnaliseConsolidada
 
 LOGO = Path(__file__).resolve().parent / "assets" / "itau.png"
@@ -98,32 +98,51 @@ def gerar_html(analise: AnaliseConsolidada, titulo: str = "Comparativo de propos
     logo = f'<img src="data:image/png;base64,{base64.b64encode(LOGO.read_bytes()).decode()}" alt="Itaú" width="40" height="40">' if LOGO.exists() else ""
 
     secoes: list[str] = []
-    secoes.append('<section id="visao"><h2>Visão geral</h2><div class="kpis">' + "".join([
+    sem_preco = [f["fornecedor"] for pf in r["por_fase"] for f in pf["fornecedores"] if not f["tem_precos"]]
+    aviso = ""
+    if not r["possui_precos"]:
+        aviso = ('<div class="aviso"><b>Base sem preços: análise só técnica.</b> As bases trazem quantidades, mas não valor unitário nem valor '
+                 "total. O relatório mostra equivalência, cobertura e diferenças de escopo entre os fornecedores; menor preço, oportunidades "
+                 "e conciliação de valores não se aplicam.</div>")
+    elif sem_preco:
+        aviso = (f'<div class="aviso"><b>Fornecedor(es) sem preços:</b> {_e(", ".join(dict.fromkeys(sem_preco)))}. Eles entram na '
+                 "equivalência técnica, mas não na comparação de preços.</div>")
+    if len(r["arquivos_origem"]) > 1:
+        aviso += (f'<div class="aviso info"><b>{len(r["arquivos_origem"])} bases analisadas juntas:</b> '
+                  f'{_e(", ".join(r["arquivos_origem"]))}. A aba Rastreabilidade do Excel indica o arquivo de origem de cada registro.</div>')
+    secoes.append('<section id="visao"><h2>Visão geral</h2>' + aviso + '<div class="kpis">' + "".join([
         _kpi("Registros analisados", _num(g["registros"]), f'{_num(g["registros_agrupados"])} em grupos comparativos'),
         _kpi("Grupos comparativos", _num(g["grupos"]), f'{_num(g["grupos_comparados"])} com preço comparado'),
         _kpi("Equivalentes", _num(g["equivalentes"]), f'{_num(g["presentes_em_todos"])} presentes em todos os fornecedores'),
         _kpi("Itens exclusivos", _num(g["exclusivos"]), "localizados em um só fornecedor"),
         _kpi("Validação humana", _num(g["validacao_humana"]), f'{_num(g["alertas"])} alertas de conciliação'),
-        _kpi("Excedente sobre o menor preço", _moeda(g["excedente_total"]), "soma dos itens comparáveis acima do menor preço"),
+        _kpi("Excedente sobre o menor preço", _moeda(g["excedente_total"]), "soma dos itens comparáveis acima do menor preço")
+        if r["possui_precos"] else _kpi("Excedente sobre o menor preço", "—", "base sem preços"),
     ]) + "</div></section>")
 
     for pf in r["por_fase"]:
         fid = "fase-" + "".join(ch if ch.isalnum() else "-" for ch in pf["fase"].lower())
         forns = pf["fornecedores"]
-        menor = min((f for f in forns if f["valor_analisado"]), key=lambda f: f["valor_analisado"], default=None)
+        menor = min((f for f in forns if f["valor_analisado"] and f["tem_precos"]), key=lambda f: f["valor_analisado"], default=None)
+        sp = '<span class="muted">sem preços</span>'
         linhas = [[
             f'<span class="pt" style="background:{cor[f["fornecedor"]]}"></span>{_e(f["fornecedor"])}' + (' <span class="tag bom">menor valor</span>' if menor and f is menor else ""),
-            _moeda(f["valor_analisado"]), _moeda(f["total_declarado"]),
-            f'<span class="{"alerta" if f["diferenca_declarado"] else ""}">{_moeda(f["diferenca_declarado"])}</span>',
-            _num(f["grupos_presente"]), _num(f["exclusivos"]), _pct(f["pct_comparavel"]), _num(f["vezes_menor_preco"]),
-            _moeda(f["excedente_sobre_menor_preco"]),
+            _moeda(f["valor_analisado"]) if f["tem_precos"] else sp, _moeda(f["total_declarado"]) if f["tem_precos"] else sp,
+            f'<span class="{"alerta" if f["diferenca_declarado"] else ""}">{_moeda(f["diferenca_declarado"])}</span>' if f["tem_precos"] else sp,
+            _num(f["grupos_presente"]), _num(f["exclusivos"]), _pct(f["pct_comparavel"]) if f["tem_precos"] else sp, _num(f["vezes_menor_preco"]),
+            _moeda(f["excedente_sobre_menor_preco"]) if f["tem_precos"] else sp,
         ] for f in forns]
+        if r["possui_precos"]:
+            grafico = ('<h3>Valor das propostas (itens analisados)</h3>'
+                       + _barras([(f["fornecedor"], f["valor_analisado"] if f["tem_precos"] else None, cor[f["fornecedor"]]) for f in forns]))
+        else:
+            grafico = ('<h3>Itens comparados por fornecedor</h3>'
+                       + _barras([(f["fornecedor"], f["registros_agrupados"], cor[f["fornecedor"]]) for f in forns], fmt=lambda v: _num(v)))
         secoes.append(
             f'<section id="{fid}"><h2>{_e(pf["fase"])}</h2>'
             f'<p class="sub">{_num(pf["grupos"])} grupos comparativos · {_num(pf["grupos_comparados"])} com preço comparado · '
             f'score médio {_num(pf["score_medio"], 1)} · {_num(pf["validacao_humana"])} para validação humana · {_num(pf["alertas"])} alertas</p>'
-            '<div class="duas"><div class="card"><h3>Valor das propostas (itens analisados)</h3>'
-            + _barras([(f["fornecedor"], f["valor_analisado"], cor[f["fornecedor"]]) for f in forns])
+            '<div class="duas"><div class="card">' + grafico
             + '</div><div class="card"><h3>Equivalência técnica dos grupos</h3>' + _empilhada(pf["por_classificacao"], CLASSIFICACOES)
             + '<h3 style="margin-top:18px">Cobertura entre fornecedores</h3>' + _empilhada(pf["por_cobertura"], COBERTURAS) + "</div></div>"
             + '<div class="card"><h3>Indicadores por fornecedor</h3>'
@@ -206,17 +225,17 @@ def gerar_html(analise: AnaliseConsolidada, titulo: str = "Comparativo de propos
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{_e(nome_resultado(analise.base_origem))}</title>
-<meta name="lpu-unica" content='{_e(meta)}'>
+<title>{_e(nome_da_analise(analise))}</title>
+<meta name="comparador-inteligente" content='{_e(meta)}'>
 <style>{CSS}</style>
 </head>
 <body>
-<header class="topo"><div class="topo-in">{logo}<div><div class="marca">LPU Única · Match Contextual</div>
-<h1>{_e(titulo)}</h1><p class="meta"><b class="mono">{_e(nome_resultado(analise.base_origem))}</b> · base: <b>{_e(analise.base_origem)}</b> · fornecedores: {_e(", ".join(analise.fornecedores))} ·
+<header class="topo"><div class="topo-in">{logo}<div><div class="marca">Comparador Inteligente de Orçamentos · Match Contextual</div>
+<h1>{_e(titulo)}</h1><p class="meta"><b class="mono">{_e(nome_da_analise(analise))}</b> · base: <b>{_e(analise.base_origem)}</b> · fornecedores: {_e(", ".join(analise.fornecedores))} ·
 gerado em {_e(analise.gerado_em.replace("T", " "))} · modelo: {_e(analise.modelo)}</p></div></div>
 <nav>{nav}</nav></header>
 <main>{"".join(secoes)}</main>
-<footer>LPU Única · Match Contextual — a equivalência técnica é proposta por modelo de linguagem; preços e quantidades vêm da base original.
+<footer>Comparador Inteligente de Orçamentos · Match Contextual — a equivalência técnica é proposta por modelo de linguagem; preços e quantidades vêm da base original.
 Os pontos marcados para validação humana devem ser confirmados antes de qualquer decisão.</footer>
 <script>{JS}</script>
 </body>
@@ -264,6 +283,8 @@ h2{font-size:18px;margin:0 0 4px}h3{font-size:14px;margin:0 0 10px;color:var(--t
 th{text-align:left;font-weight:600;color:var(--mu);font-size:12px;border-bottom:1px solid var(--bd);padding:7px 8px;white-space:nowrap;background:var(--sf2)}
 td{border-bottom:1px solid var(--bd);padding:7px 8px;vertical-align:top}td:first-child,td .mono{white-space:nowrap}.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .mono{font-family:ui-monospace,Consolas,monospace;font-size:12px}.muted{color:var(--mu);font-size:12px}
+.aviso{border:1px solid var(--at);background:var(--at-s);border-radius:12px;padding:12px 16px;margin:10px 0;color:var(--tx)}
+.aviso.info{border-color:var(--ac);background:var(--ac-s)}
 .menor{color:var(--bom);font-weight:650}.alerta{color:var(--cr);font-weight:600}.vazio{color:var(--mu);margin:0}
 details{background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:12px 16px;margin-bottom:10px}
 summary{cursor:pointer;font-weight:600}details[open] summary{margin-bottom:10px}

@@ -51,9 +51,16 @@ export function Historico() {
                 value: (r) => `${r.nome} ${r.base} ${r.fornecedores.join(" ")}`,
                 render: (r) => (
                   <div>
-                    <div className="cell-strong mono small">{r.nome}</div>
+                    <div className="cell-strong mono small">
+                      {r.nome}
+                      {!r.possui_precos && (
+                        <span className="status-tag tom-atencao" style={{ marginLeft: 6 }} title="Base sem preços: análise só técnica">
+                          sem preços
+                        </span>
+                      )}
+                    </div>
                     <div className="cell-sub">
-                      base {r.base} ·{" "}
+                      {r.arquivos_origem.length > 1 ? `${r.arquivos_origem.length} bases` : `base ${r.base}`} ·{" "}
                       <span title={r.fornecedores.join(", ")}>
                         {r.fornecedores.length} fornecedores, {r.fases.length} fases
                       </span>

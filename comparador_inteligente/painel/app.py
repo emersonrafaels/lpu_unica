@@ -1,7 +1,7 @@
-"""API HTTP do painel web da LPU Única · Match Contextual (FastAPI).
+"""API HTTP do painel web do Comparador Inteligente de Orçamentos · Match Contextual (FastAPI).
 
 Rotas em `/api/*`. Se o build do frontend existir em `web/dist`, ele é servido na raiz e o painel inteiro roda num único
-processo (`python main.py --painel` ou `python -m lpu_unica.painel`). O guia do produto fica em `/guia`.
+processo (`python main.py --painel` ou `python -m comparador_inteligente.painel`). O guia do produto fica em `/guia`.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -25,7 +25,8 @@ from pydantic import BaseModel, Field
 from .. import __version__
 from ..config import CREDENCIAIS, ROOT, carregar_config, carregar_segredos, ler_settings, tem_credencial
 from ..metricas import resumo
-from ..pipeline import ARQ_PROGRESSO, analisar, arquivos_resultado, carregar_analise, localizar_resultado, nome_resultado
+from ..nomes import nome_da_analise
+from ..pipeline import ARQ_PROGRESSO, analisar, arquivos_resultado, carregar_analise, localizar_resultado, nome_resultado, resultado_de
 from ..relatorio import salvar_html
 from .jobs import Execucao, RegistroExecucoes
 
@@ -47,7 +48,9 @@ MODELOS_SUGERIDOS = {
 
 
 class ExecucaoRequest(BaseModel):
-    base: str = Field(min_length=1, description="caminho relativo ao projeto (dados/... ou exemplos/...)")
+    bases: list[str] = Field(default_factory=list, description="uma ou várias bases (dados/... ou exemplos/...), juntadas na análise")
+    base: str | None = Field(default=None, description="compatibilidade: uma base só")
+    nome: str | None = Field(default=None, max_length=120, description="nome do resultado (sem o prefixo BASE_RESULTADO_MATCH_CONTEXTUAL_)")
     aba: str | None = None
     modelo: str | None = Field(default=None, description='"provedor:modelo"; vazio = o do settings.toml (ou a IARA, se houver as chaves)')
     effort: str | None = None
@@ -111,7 +114,7 @@ def create_app(web_dist: Path | None = WEB_DIST, aquecer: bool = True) -> FastAP
     if aquecer:
         threading.Thread(target=_aquecer_provedor, name="aquecer-provedor", daemon=True).start()
     execucoes = RegistroExecucoes()
-    app = FastAPI(title="LPU Única · Match Contextual — painel", version=__version__)
+    app = FastAPI(title="Comparador Inteligente de Orçamentos · Match Contextual — painel", version=__version__)
     app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["*"], allow_headers=["*"])
 
     @app.exception_handler(ValueError)
@@ -145,9 +148,11 @@ def create_app(web_dist: Path | None = WEB_DIST, aquecer: bool = True) -> FastAP
         def listar(pasta: Path, exts: set[str]) -> list[dict[str, Any]]:
             if not pasta.exists():
                 return []
-            return [{"nome": p.name, "caminho": _rel(p), "pasta": pasta.name, "tamanho": p.stat().st_size,
+            # a pasta e um nível de subpastas (ex.: dados/obra_x/ com uma base por fornecedor)
+            pastas = [pasta] + sorted(d for d in pasta.iterdir() if d.is_dir() and not d.name.startswith((".", "_")))
+            return [{"nome": p.name, "caminho": _rel(p), "pasta": _rel(d) if d.is_relative_to(ROOT) else d.name, "tamanho": p.stat().st_size,
                      "modificado": datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="seconds")}
-                    for p in sorted(pasta.iterdir(), key=lambda x: -x.stat().st_mtime)
+                    for d in pastas for p in sorted(d.iterdir(), key=lambda x: -x.stat().st_mtime)
                     if p.is_file() and p.suffix.lower() in exts and not p.name.startswith("~$")]
         return {"bases": listar(DIR_DADOS, EXT_BASE) + listar(DIR_EXEMPLOS, EXT_BASE), "simulados": listar(DIR_EXEMPLOS, {".json"})}
 
@@ -163,6 +168,22 @@ def create_app(web_dist: Path | None = WEB_DIST, aquecer: bool = True) -> FastAP
             return list(wb.sheetnames)
         finally:
             wb.close()
+
+    @app.get("/api/bases/info")
+    def info_base(caminho: str, aba: str | None = None) -> dict[str, Any]:
+        """Colunas reconhecidas, fornecedores, fases e se a base tem preços (aviso antes de executar)."""
+        from ..loader import inspecionar
+
+        p = _dentro(caminho, DIR_DADOS, DIR_EXEMPLOS)
+        try:
+            return inspecionar(p, aba if aba and p.suffix.lower() != ".csv" else None)
+        except ValueError as e:
+            return {"erro": str(e)}
+
+    @app.get("/api/nome-resultado")
+    def nome_do_resultado(bases: list[str] = Query(default=[]), nome: str | None = None) -> dict[str, str]:
+        """Nome que o resultado terá (BASE_RESULTADO_MATCH_CONTEXTUAL_<...>) para as bases escolhidas."""
+        return {"nome": resultado_de([Path(b) for b in bases] or [Path("BASE")], nome or None)}
 
     @app.post("/api/bases/upload")
     def upload(body: UploadRequest) -> dict[str, Any]:
@@ -182,19 +203,24 @@ def create_app(web_dist: Path | None = WEB_DIST, aquecer: bool = True) -> FastAP
 
     @app.post("/api/execucoes")
     def iniciar(body: ExecucaoRequest) -> dict[str, Any]:
-        base = _dentro(body.base, DIR_DADOS, DIR_EXEMPLOS)
+        caminhos = list(dict.fromkeys(body.bases or ([body.base] if body.base else [])))
+        if not caminhos:
+            raise HTTPException(422, "escolha ao menos uma base")
+        bases = [_dentro(c, DIR_DADOS, DIR_EXEMPLOS) for c in caminhos]
         simulado = _dentro(body.simulado, DIR_EXEMPLOS, DIR_DADOS) if body.simulado else None
         cfg = carregar_config(body.modelo or None)
         mudancas = {k: v for k, v in {"effort": body.effort, "max_paralelo": body.max_paralelo, "paralelizar_acima": body.paralelizar_acima}.items()
                     if v is not None}
         cfg = replace(cfg, **mudancas)
-        saida = DIR_SAIDA / nome_resultado(base)
+        nome = (body.nome or "").strip() or None
+        saida = DIR_SAIDA / resultado_de(bases, nome)
         parametros = {"modelo": f"simulado ({simulado.name})" if simulado else cfg.modelo, "effort": cfg.effort, "max_paralelo": cfg.max_paralelo,
-                      "paralelizar_acima": cfg.paralelizar_acima, "refazer": body.refazer, "aba": body.aba or None, "base": _rel(base)}
-        ex = Execucao(base=base, saida=saida, parametros=parametros)
+                      "paralelizar_acima": cfg.paralelizar_acima, "refazer": body.refazer, "aba": body.aba or None,
+                      "base": " + ".join(_rel(b) for b in bases), "bases": [_rel(b) for b in bases], "nome": saida.name}
+        ex = Execucao(bases=bases, saida=saida, parametros=parametros)
 
         def trabalho(e: Execucao) -> None:
-            analisar(base, saida, cfg, body.aba or None, simulado, refazer=body.refazer, progresso=e.progresso)
+            analisar(bases, saida, cfg, body.aba or None, simulado, refazer=body.refazer, progresso=e.progresso, nome=nome)
 
         try:
             return execucoes.iniciar(ex, trabalho).snapshot()
@@ -234,7 +260,8 @@ def create_app(web_dist: Path | None = WEB_DIST, aquecer: bool = True) -> FastAP
             prog = _ler_json(pasta / ARQ_PROGRESSO)
             grupos = dados.get("grupos", [])
             out.append({
-                "id": pasta.name, "nome": nome_resultado(dados.get("base_origem") or pasta.name), "base": dados.get("base_origem"), "gerado_em": dados.get("gerado_em"), "modelo": dados.get("modelo"),
+                "possui_precos": dados.get("possui_precos", True), "arquivos_origem": dados.get("arquivos_origem") or [dados.get("base_origem")],
+                "id": pasta.name, "nome": dados.get("nome_resultado") or nome_resultado(dados.get("base_origem") or pasta.name), "base": dados.get("base_origem"), "gerado_em": dados.get("gerado_em"), "modelo": dados.get("modelo"),
                 "fornecedores": dados.get("fornecedores", []), "fases": dados.get("fases", []), "grupos": len(grupos),
                 "validacao_humana": sum(1 for g in grupos if g.get("requer_validacao_humana")),
                 "duracao_s": prog.get("duracao_s"), "chamadas_api": prog.get("chamadas_api"), "chamadas_cache": prog.get("chamadas_cache"),
@@ -248,7 +275,7 @@ def create_app(web_dist: Path | None = WEB_DIST, aquecer: bool = True) -> FastAP
         analise = carregar_analise(arqs["json"])
         prog = _ler_json(arqs["json"].parent / ARQ_PROGRESSO)
         execucao = {k: prog.get(k) for k in ("duracao_s", "chamadas_api", "chamadas_cache", "tokens_entrada", "tokens_saida", "chamadas", "lista_fases")}
-        return {"id": id_, "nome": nome_resultado(analise.base_origem), "resumo": resumo(analise),
+        return {"id": id_, "nome": nome_da_analise(analise), "resumo": resumo(analise),
                 "grupos": [g.model_dump() for g in analise.grupos], "execucao": execucao}
 
     @app.get("/api/resultados/{id_}/arquivo/{tipo}")
@@ -260,7 +287,7 @@ def create_app(web_dist: Path | None = WEB_DIST, aquecer: bool = True) -> FastAP
         if not alvo.exists():
             raise HTTPException(404, f"{alvo.name} não encontrado; regenere com python main.py --excel {_rel(arqs['json'])}")
         # o arquivo baixado sempre se chama BASE_RESULTADO_MATCH_CONTEXTUAL_<base>.<ext>, mesmo em resultados antigos
-        download = arquivos_resultado(nome_resultado(carregar_analise(arqs["json"]).base_origem), alvo.parent)[tipo].name
+        download = arquivos_resultado(nome_da_analise(carregar_analise(arqs["json"])), alvo.parent)[tipo].name
         return FileResponse(alvo, media_type=MIME[tipo], filename=download, content_disposition_type="attachment" if baixar else "inline")
 
     @app.get("/guia", include_in_schema=False)

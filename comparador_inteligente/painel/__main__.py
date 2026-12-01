@@ -1,4 +1,4 @@
-"""Sobe o painel web: `python -m lpu_unica.painel [--host 127.0.0.1] [--porta 8000] [--sem-navegador]`."""
+"""Sobe o painel web: `python -m comparador_inteligente.painel [--host 127.0.0.1] [--porta 8000] [--sem-navegador]`."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from .launcher import subir
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="Painel web da LPU Única · Match Contextual")
+    p = argparse.ArgumentParser(description="Painel web do Comparador Inteligente de Orçamentos · Match Contextual")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--porta", type=int, default=8000)
     p.add_argument("--sem-navegador", action="store_true", help="não abre o navegador")

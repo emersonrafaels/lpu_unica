@@ -1,5 +1,5 @@
 [project]
-name = "lpu-unica"
+name = "comparador-inteligente"
 version = "0.1.0"
 description = "Comparativo técnico-comercial de propostas de obra"
 requires-python = ">=3.11"

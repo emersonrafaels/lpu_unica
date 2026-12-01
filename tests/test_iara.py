@@ -10,11 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from lpu_unica import providers
-from lpu_unica.config import carregar_config, escolher_modelo
-from lpu_unica.llm import testar_conexao as _testar_conexao
-from lpu_unica.pipeline import analisar
-from lpu_unica.verificacao import verificar_xlsx
+from comparador_inteligente import providers
+from comparador_inteligente.config import carregar_config, escolher_modelo
+from comparador_inteligente.llm import testar_conexao as _testar_conexao
+from comparador_inteligente.pipeline import analisar
+from comparador_inteligente.verificacao import verificar_xlsx
 
 BASE = Path(__file__).resolve().parent.parent / "exemplos" / "base_ficticia.csv"
 VARS = ("IARA_CLIENT_ID", "IARA_CLIENT_SECRET", "IARA_ACCESS_TOKEN", "LPU_MODELO")

@@ -1,17 +1,18 @@
-# LPU Única — comparativo técnico-comercial de propostas
+# Comparador Inteligente de Orçamentos — comparativo técnico-comercial de propostas
 # Ajustes só desta máquina: config/settings.local.toml (fora do git), lido depois deste arquivo.
 # Segredos (anthropic_api_key...) ficam em config/.secrets.toml.
 
 [execucao]
 # Usado por `python main.py` sem argumentos. Argumentos na linha de comando têm prioridade.
-base = ""                  # caminho da base consolidada (.xlsx/.xlsm/.csv); vazio = único arquivo encontrado em dados/
+base = ""                  # base (.xlsx/.xlsm/.csv), pasta ou lista ["dados/a.xlsx", "dados/b.csv"]; vazio = único arquivo em dados/
+nome = ""                  # nome do resultado (BASE_RESULTADO_MATCH_CONTEXTUAL_<NOME>); vazio = nome da base ou prefixo comum das bases
 aba = ""                   # aba da planilha; vazio = primeira
 saida = ""                 # pasta de saída; vazio = saida/<nome da base>
 simulado = ""              # JSON de respostas simuladas (roda sem chamar o modelo); vazio = usa o modelo
 abrir_excel = false        # abre o Excel do resultado ao terminar (Windows)
 
 [llm]
-# "provedor:modelo" — anthropic, openai, google ou iara (ver lpu_unica/providers)
+# "provedor:modelo" — anthropic, openai, google ou iara (ver comparador_inteligente/providers)
 modelo = "anthropic:claude-opus-5-5"
 # Dentro do Itaú: com as chaves da IARA em config/.secrets.toml (iara_client_id + iara_client_secret), a execução usa
 # este modelo sozinha, mesmo que a chave da Anthropic continue no arquivo. "iara:claude-opus-5-5" vai pelo bedrock.

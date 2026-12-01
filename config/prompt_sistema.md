@@ -85,6 +85,8 @@ Um item sem correspondência não deve ser automaticamente considerado uma omiss
 
 Coerência: grupos EQUIVALENTE com a mesma unidade devem ser COMPARAVEL_DIRETAMENTE; se a diferença de escopo for relevante para o preço, o grupo é PARCIALMENTE_EQUIVALENTE.
 
+Bases sem preços: a base pode trazer só quantidades (sem valor_unitario e valor_total), para todos ou para alguns fornecedores. Nesse caso, classifique a comparabilidade pela compatibilidade de unidade, escopo e especificação, ou seja, pelo que permitiria comparar os preços quando forem informados. Não suponha valores, não trate a falta de preço como divergência e não peça validação humana só por isso. Itens com subitens (categorias e títulos, normalmente sem quantidade) continuam sendo agrupadores e não entram nos grupos.
+
 Nunca interprete ausência de informação como valor zero. O sistema calcula as diferenças de preço unitário, quantidade e valor total a partir dos dados originais — não repita números em suas respostas, descreva as divergências qualitativamente.
 
 ## 9. Prevenção de dupla contagem

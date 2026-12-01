@@ -1,0 +1,66 @@
+id;fornecedor;fase;id_item;descricao;especificacoes_do_edital;unidade_medida;qtd
+A01;Construtora Alfa (fictícia);Fase 1;1;PRELIMINARES, CANTEIRO E ADMINISTRAÇÃO;;;
+A02;Construtora Alfa (fictícia);Fase 1;1.1;Mobilização do canteiro de obras;Inclui transporte de equipamentos, container escritório e sanitário;vb;1
+A03;Construtora Alfa (fictícia);Fase 1;1.2;Administração local (engenheiro residente + encarregado geral);;mês;4
+A04;Construtora Alfa (fictícia);Fase 1;1.3;Placa de obra em chapa galvanizada 3,0 x 1,5 m;Padrão do contratante;m²;4,5
+A05;Construtora Alfa (fictícia);Fase 1;2;DEMOLIÇÕES;;;
+A06;Construtora Alfa (fictícia);Fase 1;2.1;Demolição de piso cerâmico existente;;m²;320
+A07;Construtora Alfa (fictícia);Fase 1;2.2;Remoção de forro de gesso;;m²;280
+A08;Construtora Alfa (fictícia);Fase 1;3;INSTALAÇÕES ELÉTRICAS;;;
+A09;Construtora Alfa (fictícia);Fase 1;3.1;Fornecimento e instalação de infraestrutura elétrica (eletrodutos, cabos, quadros);Conforme projeto elétrico rev. 02;vb;1
+A10;Construtora Alfa (fictícia);Fase 1;3.2;Luminária LED de embutir 60x60 40W;4000K, driver incluso;un;90
+A11;Construtora Alfa (fictícia);Fase 1;4;REVESTIMENTOS;;;
+A12;Construtora Alfa (fictícia);Fase 1;4.1;Piso vinílico em manta 2 mm, inclusive regularização de base;;m²;320
+A13;Construtora Alfa (fictícia);Fase 1;4.2;Pintura acrílica em paredes, 2 demãos, inclusive massa corrida;;m²;860
+A14;Construtora Alfa (fictícia);Fase 1;;TOTAL GERAL FASE 1;;;
+B01;Engenharia Beta (fictícia);Fase 1;1;SERVIÇOS INICIAIS;;;
+B02;Engenharia Beta (fictícia);Fase 1;1.1;Implantação inicial da infraestrutura provisória de obra;Container escritório, sanitário e ligações provisórias;vb;1
+B03;Engenharia Beta (fictícia);Fase 1;1.2;Equipe de administração local da obra;;mês;4
+B04;Engenharia Beta (fictícia);Fase 1;1.3;Placa de identificação da obra;;un;1
+B05;Engenharia Beta (fictícia);Fase 1;2;DEMOLIÇÃO E RETIRADAS;;;
+B06;Engenharia Beta (fictícia);Fase 1;2.1;Retirada de revestimento cerâmico de piso;;m²;320
+B07;Engenharia Beta (fictícia);Fase 1;2.2;Retirada de forro em placas de gesso;;m²;300
+B08;Engenharia Beta (fictícia);Fase 1;2.3;Remoção de entulho com caçamba estacionária 5 m³;;un;6
+B09;Engenharia Beta (fictícia);Fase 1;3;ELÉTRICA;;;
+B10;Engenharia Beta (fictícia);Fase 1;3.1;Fornecimento de materiais elétricos (eletrodutos, cabos, quadros de distribuição);;vb;1
+B11;Engenharia Beta (fictícia);Fase 1;3.2;Mão de obra para instalação elétrica;;vb;1
+B12;Engenharia Beta (fictícia);Fase 1;3.3;Luminária LED embutir 625x625 mm 36W;;un;90
+B13;Engenharia Beta (fictícia);Fase 1;4;ACABAMENTOS;;;
+B14;Engenharia Beta (fictícia);Fase 1;4.1;Revestimento vinílico em manta e=2 mm;;m²;320
+B15;Engenharia Beta (fictícia);Fase 1;4.2;Pintura látex acrílica sobre massa corrida, duas demãos - paredes;;m²;860
+B16;Engenharia Beta (fictícia);Fase 1;;Obs.: preços com BDI de 25% incluso. Preencher apenas as células em amarelo.;;;
+C01;Obras Gama (fictícia);Fase 1;1;MOBILIZAÇÃO E ADMINISTRAÇÃO;;;
+C02;Obras Gama (fictícia);Fase 1;1.1;Serviços de mobilização e preparação do canteiro;;vb;1
+C03;Obras Gama (fictícia);Fase 1;1.2;Administração local;;mês;4
+C04;Obras Gama (fictícia);Fase 1;1.3;Placa de obra 3,0 x 1,5 m;;m²;4,5
+C05;Obras Gama (fictícia);Fase 1;1.4;Seguro de responsabilidade civil da obra;;vb;1
+C06;Obras Gama (fictícia);Fase 1;2;DEMOLIÇÕES;;;
+C07;Obras Gama (fictícia);Fase 1;2.1;Demolição de piso cerâmico, inclusive remoção do entulho;;m²;320
+C08;Obras Gama (fictícia);Fase 1;2.2;Retirada de forro de gesso;;m²;280
+C09;Obras Gama (fictícia);Fase 1;3;INSTALAÇÕES ELÉTRICAS;;;
+C10;Obras Gama (fictícia);Fase 1;3.1;Instalações elétricas completas - fornecimento e instalação;Conforme projeto elétrico;vb;1
+C11;Obras Gama (fictícia);Fase 1;3.2;Luminária LED embutir 60x60 40W;;un;90
+C12;Obras Gama (fictícia);Fase 1;3.3;SPDA - revisão do sistema de para-raios;;vb;1
+C13;Obras Gama (fictícia);Fase 1;4;PISOS E PINTURA;;;
+C14;Obras Gama (fictícia);Fase 1;4.1;Piso vinílico manta 2 mm com regularização de base;;m²;320
+C15;Obras Gama (fictícia);Fase 1;4.2;Pintura acrílica paredes 2 demãos com massa;;m²;860
+C16;Obras Gama (fictícia);Fase 1;;TOTAL FASE 1;;;
+A20;Construtora Alfa (fictícia);Fase 2;1;CLIMATIZAÇÃO;;;
+A21;Construtora Alfa (fictícia);Fase 2;1.1;Fornecimento e instalação de split hi-wall inverter 18.000 BTU/h;;un;12
+A22;Construtora Alfa (fictícia);Fase 2;1.2;Infraestrutura frigorígena (tubulação de cobre isolada);;m;180
+A23;Construtora Alfa (fictícia);Fase 2;2;LIMPEZA E DESMOBILIZAÇÃO;;;
+A24;Construtora Alfa (fictícia);Fase 2;2.1;Limpeza final de obra;;m²;1.200
+A25;Construtora Alfa (fictícia);Fase 2;2.2;Desmobilização do canteiro;;vb;1
+B20;Engenharia Beta (fictícia);Fase 2;1;AR CONDICIONADO;;;
+B21;Engenharia Beta (fictícia);Fase 2;1.1;Condicionador de ar split inverter 18.000 BTU/h - fornecimento;;un;12
+B22;Engenharia Beta (fictícia);Fase 2;1.2;Instalação de condicionadores split, inclusive linha frigorígena até 15 m por equipamento;;un;12
+B23;Engenharia Beta (fictícia);Fase 2;2;SERVIÇOS FINAIS;;;
+B24;Engenharia Beta (fictícia);Fase 2;2.1;Limpeza permanente e final da obra;;m²;1.200
+B25;Engenharia Beta (fictícia);Fase 2;2.2;Desmobilização;;vb;1
+B26;Engenharia Beta (fictícia);Fase 2;2.3;As-built e manual de operação e manutenção;;vb;1
+C20;Obras Gama (fictícia);Fase 2;1;CLIMATIZAÇÃO;;;
+C21;Obras Gama (fictícia);Fase 2;1.1;Split hi-wall inverter 18.000 BTU/h instalado, com até 15 m de tubulação de cobre;;un;12
+C22;Obras Gama (fictícia);Fase 2;2;ENCERRAMENTO;;;
+C23;Obras Gama (fictícia);Fase 2;2.1;Limpeza fina pós-obra;;m²;1.250
+C24;Obras Gama (fictícia);Fase 2;2.2;Desmobilização e entrega da obra;;vb;1
+C25;Obras Gama (fictícia);Fase 2;;TOTAL FASE 2;;;

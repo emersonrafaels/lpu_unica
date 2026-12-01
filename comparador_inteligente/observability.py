@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-log = logging.getLogger("lpu_unica.eventos")
+log = logging.getLogger("comparador_inteligente.eventos")
 
 
 def event(name: str, level: int = logging.INFO, **fields: Any) -> None:

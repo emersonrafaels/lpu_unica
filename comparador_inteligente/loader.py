@@ -1,4 +1,11 @@
-"""Leitura da base consolidada de propostas (.xlsx, .xlsm ou .csv) e montagem da hierarquia por id_item.
+"""Leitura das bases de propostas (.xlsx, .xlsm ou .csv) e montagem da hierarquia por id_item.
+
+Formatos aceitos (separador ; , tab ou |, ou planilha Excel):
+- com preços:  id;fornecedor;fase;id_item;descricao;especificacoes_do_edital;unidade_medida;qtd;valor_unitario;valor_total
+- sem preços:  id;fornecedor;fase;id_item;descricao;especificacoes_do_edital;unidade_medida;qtd
+  (a análise fica só técnica: equivalência, cobertura e escopo; nenhum preço é suposto)
+- uma base com tudo ou várias bases separadas (ex.: uma por fornecedor ou por fase): `carregar_bases` junta os arquivos.
+  Sem a coluna fornecedor, o nome do arquivo vira o fornecedor; sem a coluna fase, tudo fica em "Fase única".
 
 Regras: célula vazia vira None (nunca zero); números aceitam "1.234,56", "R$ 1.234,56" e "1234.56"; colunas desconhecidas
 são preservadas em `extras` e enviadas ao modelo como contexto.
@@ -7,6 +14,7 @@ são preservadas em `extras` e enviadas ao modelo como contexto.
 from __future__ import annotations
 
 import csv
+import logging
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -25,7 +33,11 @@ CAMPOS = {
     "valor_unitario": ["valor_unitario", "preco_unitario", "vl_unitario", "unitario", "valor_unit"],
     "valor_total": ["valor_total", "preco_total", "vl_total", "total", "valor"],
 }
-OBRIGATORIOS = ("fornecedor", "fase", "descricao")
+OBRIGATORIOS = ("descricao",)
+# além da descrição, o cabeçalho precisa ter ao menos 2 destes (evita confundir uma linha de título com o cabeçalho)
+RECONHECIMENTO = ("id", "fornecedor", "fase", "id_item", "especificacoes_do_edital", "unidade_medida", "qtd", "valor_unitario", "valor_total")
+FASE_UNICA = "Fase única"
+log = logging.getLogger(__name__)
 
 
 def normalizar_cabecalho(nome: Any) -> str:
@@ -102,6 +114,7 @@ class Registro:
     valor_total: float | None
     linha_origem: int
     extras: dict[str, str] = field(default_factory=dict)
+    arquivo: str = ""  # arquivo de origem (bases separadas)
     contexto: list[str] = field(default_factory=list)  # descrições dos níveis superiores (mesmo fornecedor e fase)
     pai: str | None = None
     filhos: list[str] = field(default_factory=list)
@@ -145,6 +158,9 @@ def _ler_linhas(caminho: Path, aba: str | None) -> list[list[Any]]:
         import openpyxl
 
         wb = openpyxl.load_workbook(caminho, data_only=True, read_only=True)
+        if aba and aba not in wb.sheetnames:
+            wb.close()
+            raise ValueError(f"{caminho.name}: aba '{aba}' não encontrada (abas: {', '.join(wb.sheetnames)})")
         ws = wb[aba] if aba else wb.worksheets[0]
         linhas = [list(r) for r in ws.iter_rows(values_only=True)]
         wb.close()
@@ -162,19 +178,26 @@ def _localizar_cabecalho(linhas: list[list[Any]]) -> tuple[int, dict[str, int], 
                 if alias in normal and normal.index(alias) not in mapa.values():
                     mapa[campo] = normal.index(alias)
                     break
-        if all(c in mapa for c in OBRIGATORIOS):
+        if all(c in mapa for c in OBRIGATORIOS) and sum(c in mapa for c in RECONHECIMENTO) >= 2:
             extras = {normal[j] or f"coluna_{j + 1}": j for j in range(len(normal)) if j not in mapa.values() and normal[j]}
             return i, mapa, extras
     raise ValueError(
-        "cabeçalho não encontrado: a base precisa ter ao menos as colunas fornecedor, fase e descricao "
-        f"(aceitos também: {', '.join(a for c in OBRIGATORIOS for a in CAMPOS[c])})"
+        "cabeçalho não encontrado nas 30 primeiras linhas: a base precisa da coluna descricao e de pelo menos duas destas: "
+        "id, fornecedor, fase, id_item, especificacoes_do_edital, unidade_medida, qtd, valor_unitario, valor_total"
     )
 
 
-def carregar_base(caminho: str | Path, aba: str | None = None) -> list[Registro]:
+def carregar_base(caminho: str | Path, aba: str | None = None, hierarquia: bool = True) -> list[Registro]:
+    """Lê uma base. Sem coluna fornecedor, usa o nome do arquivo; sem coluna fase, "Fase única"."""
     caminho = Path(caminho)
     linhas = _ler_linhas(caminho, aba)
     i_cab, mapa, extras_cols = _localizar_cabecalho(linhas)
+    if "fornecedor" not in mapa:
+        log.warning("%s: sem coluna fornecedor; todos os registros ficam com o fornecedor '%s' (nome do arquivo)", caminho.name, caminho.stem)
+    if "fase" not in mapa:
+        log.warning("%s: sem coluna fase; todos os registros ficam em '%s'", caminho.name, FASE_UNICA)
+    if "valor_unitario" not in mapa and "valor_total" not in mapa:
+        log.info("%s: base sem colunas de preço; a análise fica só técnica (equivalência, cobertura e escopo)", caminho.name)
 
     def cel(linha: list[Any], campo: str) -> Any:
         j = mapa.get(campo)
@@ -188,8 +211,10 @@ def carregar_base(caminho: str | Path, aba: str | None = None) -> list[Registro]
     for n, linha in enumerate(linhas[i_cab + 1 :], start=i_cab + 2):
         if not any(texto(c) for c in linha):
             continue
-        fornecedor, fase, descricao = texto(cel(linha, "fornecedor")), normalizar_fase(cel(linha, "fase")), texto(cel(linha, "descricao"))
-        if not fornecedor and not descricao:
+        fornecedor = texto(cel(linha, "fornecedor")) if "fornecedor" in mapa else caminho.stem
+        fase = normalizar_fase(cel(linha, "fase")) if "fase" in mapa else FASE_UNICA
+        descricao = texto(cel(linha, "descricao"))
+        if not descricao and not ("fornecedor" in mapa and fornecedor):
             continue
         rid = texto(cel(linha, "id")) or f"L{n}"
         if rid in vistos:
@@ -210,10 +235,81 @@ def carregar_base(caminho: str | Path, aba: str | None = None) -> list[Registro]
                 valor_total=num(cel(linha, "valor_total")),
                 linha_origem=n,
                 extras=extras,
+                arquivo=caminho.name,
             )
         )
-    montar_hierarquia(registros)
+    if hierarquia:
+        montar_hierarquia(registros)
     return registros
+
+
+def carregar_bases(caminhos: list[str | Path] | str | Path, aba: str | None = None) -> list[Registro]:
+    """Junta uma ou várias bases (ex.: uma por fornecedor) numa só lista de registros.
+
+    - ids repetidos entre arquivos ganham o prefixo do arquivo (B1-, B2-...), para que cada registro seja único;
+    - a ordem de origem segue a ordem dos arquivos (a numeração dos grupos acompanha a base);
+    - `aba`: aplicada às planilhas que a tiverem; nas demais, vale a primeira aba;
+    - o mesmo fornecedor e fase em mais de um arquivo gera aviso (possível base duplicada).
+    """
+    lista = [Path(c) for c in (caminhos if isinstance(caminhos, list | tuple) else [caminhos])]
+    if len(lista) == 1:
+        return carregar_base(lista[0], aba)
+    por_arquivo: list[list[Registro]] = []
+    for arq in lista:
+        aba_arq = aba
+        if aba and arq.suffix.lower() in (".xlsx", ".xlsm"):
+            import openpyxl
+
+            wb = openpyxl.load_workbook(arq, read_only=True)
+            if aba not in wb.sheetnames:
+                log.warning("%s: aba '%s' não existe; usando a primeira aba", arq.name, aba)
+                aba_arq = None
+            wb.close()
+        elif arq.suffix.lower() == ".csv":
+            aba_arq = None
+        por_arquivo.append(carregar_base(arq, aba_arq, hierarquia=False))
+
+    contagem: dict[str, int] = {}
+    for regs in por_arquivo:
+        for rid in {r.id for r in regs}:
+            contagem[rid] = contagem.get(rid, 0) + 1
+    colidem = any(n > 1 for n in contagem.values())
+    blocos: dict[tuple[str, str], list[str]] = {}
+    todos: list[Registro] = []
+    for k, (arq, regs) in enumerate(zip(lista, por_arquivo, strict=True), start=1):
+        for r in regs:
+            if colidem:
+                r.id = f"B{k}-{r.id}"
+            r.linha_origem += k * 1_000_000  # ordem dos arquivos, depois a linha
+            blocos.setdefault((r.fornecedor, r.fase), [])
+            if arq.name not in blocos[(r.fornecedor, r.fase)]:
+                blocos[(r.fornecedor, r.fase)].append(arq.name)
+        todos += regs
+    if colidem:
+        log.info("ids repetidos entre as bases: os registros receberam o prefixo do arquivo (B1-, B2-...)")
+    for (forn, fase), arqs in blocos.items():
+        if len(arqs) > 1:
+            log.warning("%s / %s aparece em mais de um arquivo (%s): confira se não é a mesma proposta duplicada", forn, fase, ", ".join(arqs))
+    montar_hierarquia(todos)
+    log.info("%d bases juntadas: %d registros", len(lista), len(todos))
+    return todos
+
+
+def tem_precos(registros: list[Registro]) -> bool:
+    return any(r.valor_unitario is not None or r.valor_total is not None for r in registros)
+
+
+def inspecionar(caminho: str | Path, aba: str | None = None) -> dict[str, Any]:
+    """Resumo de uma base para o painel: colunas reconhecidas, fornecedores, fases e se tem preços."""
+    caminho = Path(caminho)
+    linhas = _ler_linhas(caminho, aba)
+    _, mapa, extras = _localizar_cabecalho(linhas)
+    regs = carregar_base(caminho, aba, hierarquia=False)
+    return {
+        "colunas": [c for c in CAMPOS if c in mapa], "extras": list(extras), "registros": len(regs),
+        "fornecedores": fornecedores(regs), "fases": fases(regs), "tem_precos": tem_precos(regs),
+        "fornecedor_pelo_arquivo": "fornecedor" not in mapa, "fase_unica": "fase" not in mapa,
+    }
 
 
 def _chave_item(id_item: str) -> tuple[str, ...]:
@@ -225,8 +321,14 @@ def montar_hierarquia(registros: list[Registro]) -> None:
     """Liga cada registro ao ancestral mais próximo (mesmo fornecedor e fase) pelo prefixo do id_item.
 
     Um registro só vira AGREGADOR quando algum descendente tem valor_total; se os filhos não têm valor, o próprio
-    registro continua sendo o item precificado.
+    registro continua sendo o item precificado. Em blocos (fornecedor + fase) sem nenhum preço, o sinal é a quantidade:
+    vira agregador quem tem descendente com qtd (categorias e títulos normalmente não têm quantidade).
     """
+    com_preco = {(r.fornecedor, r.fase) for r in registros if r.valor_total is not None}
+
+    def medido(r: Registro) -> bool:
+        return r.valor_total is not None if (r.fornecedor, r.fase) in com_preco else r.qtd is not None
+
     por_bloco: dict[tuple[str, str], dict[tuple[str, ...], Registro]] = {}
     for r in registros:
         if r.id_item:
@@ -246,7 +348,7 @@ def montar_hierarquia(registros: list[Registro]) -> None:
         r.contexto = [f"{a.id_item} {a.descricao}" for a in reversed(cadeia)]
     ids = {r.id: r for r in registros}
     for r in registros:
-        if r.valor_total is None:
+        if not medido(r):
             continue
         p = r.pai
         while p:

@@ -1,8 +1,8 @@
 """Linha de comando.
 
-    python -m lpu_unica analisar dados/propostas.xlsx                 # base → JSON + Excel (chama o modelo)
-    python -m lpu_unica analisar base.csv --simulado respostas.json   # sem modelo: respostas prontas por fase
-    python -m lpu_unica excel saida/BASE_RESULTADO_MATCH_CONTEXTUAL_PROPOSTAS/BASE_RESULTADO_MATCH_CONTEXTUAL_PROPOSTAS.json
+    python -m comparador_inteligente analisar dados/propostas.xlsx                 # base → JSON + Excel (chama o modelo)
+    python -m comparador_inteligente analisar base.csv --simulado respostas.json   # sem modelo: respostas prontas por fase
+    python -m comparador_inteligente excel saida/BASE_RESULTADO_MATCH_CONTEXTUAL_PROPOSTAS/BASE_RESULTADO_MATCH_CONTEXTUAL_PROPOSTAS.json
 """
 
 from __future__ import annotations
@@ -13,12 +13,12 @@ import sys
 from pathlib import Path
 
 from .config import ROOT, carregar_config
-from .pipeline import analisar, excel_de_json, nome_resultado
+from .pipeline import analisar, excel_de_json, resultado_de
 from .verificacao import verificar_xlsx
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="lpu_unica", description="Comparativo técnico-comercial de propostas de obra")
+    p = argparse.ArgumentParser(prog="comparador_inteligente", description="Comparativo técnico-comercial de propostas de obra")
     sub = p.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("analisar", help="analisa a base consolidada e gera JSON + Excel")
     a.add_argument("base", type=Path, help="base consolidada (.xlsx, .xlsm ou .csv)")
@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
         logging.getLogger(nome).setLevel(logging.WARNING)
 
     if args.cmd == "analisar":
-        saida = args.saida or ROOT / "saida" / nome_resultado(args.base)
+        saida = args.saida or ROOT / "saida" / resultado_de(args.base)
         arq_json, arq_xlsx = analisar(args.base, saida, carregar_config(args.modelo), args.aba, args.simulado)
         print(f"JSON:  {arq_json}")
     else:

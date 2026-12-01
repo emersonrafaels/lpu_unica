@@ -209,6 +209,8 @@ class Consolidador:
         if comp == "COMPARAVEL_APOS_CONVERSAO":
             motivos.append("Comparação depende de conversão de unidade; o fator precisa ser validado antes de comparar preços.")
         totais_completos = all(f.valor_total_composicao is not None and not f.valor_total_incompleto for f in presentes)
+        # base (ou fornecedores) sem preços: a análise é só técnica; ausência de preço não é motivo de revisão
+        algum_preco = any(v is not None for f in presentes for v in (*f.valores_unitarios, *f.valores_totais))
         if len(presentes) >= 2 and classe in CLASSES_CONFIRMADAS:
             direto_unico = comp == "COMPARAVEL_DIRETAMENTE" and unicos and len(unidades) == 1
             if direto_unico and all(f.valores_unitarios[0] is not None for f in presentes):
@@ -220,14 +222,14 @@ class Consolidador:
                     base = "VALOR_TOTAL"
                     divs.append(Divergencia(tipo="PRECO_UNITARIO", origem="calculo",
                                             descricao=f"Preço unitário não informado por {', '.join(sem_vu)}; comparado pelo valor total (quantidades iguais)."))
-                else:
+                elif algum_preco:
                     motivos.append(f"Preço unitário não informado por {', '.join(sem_vu)} e quantidades diferentes; comparação financeira não realizada.")
             elif comp == "COMPARAVEL_DIRETAMENTE" and not unicos and totais_completos:
                 base, comp = "VALOR_TOTAL", "COMPARAVEL_POR_COMPOSICAO"
                 motivos.append("Comparação direta informada, mas há fornecedor com mais de um registro; comparado pelo valor total da composição.")
             elif comp == "COMPARAVEL_POR_COMPOSICAO" and totais_completos:
                 base = "VALOR_TOTAL"
-            elif comp in ("COMPARAVEL_DIRETAMENTE", "COMPARAVEL_POR_COMPOSICAO"):
+            elif comp in ("COMPARAVEL_DIRETAMENTE", "COMPARAVEL_POR_COMPOSICAO") and algum_preco:
                 motivos.append("Valores ausentes ou incompletos em algum fornecedor; comparação financeira não realizada.")
         if base != "NAO_COMPARADO":
             precos = {f.nome_fornecedor: (f.valores_unitarios[0] if base == "PRECO_UNITARIO" else f.valor_total_composicao) for f in presentes}
@@ -288,7 +290,7 @@ class Consolidador:
     def _rastrear(self, fase: str, do_bloco: list[Registro], id_final: dict[str, str], excluidos: dict[str, tuple[str, str]]) -> None:
         for r in sorted(do_bloco, key=lambda r: r.linha_origem):
             base = dict(id_registro=r.id, fase=fase, fornecedor=r.fornecedor, id_item=r.id_item, descricao=r.descricao,
-                        unidade_medida=r.unidade, qtd=r.qtd, valor_unitario=r.valor_unitario, valor_total=r.valor_total)
+                        unidade_medida=r.unidade, qtd=r.qtd, valor_unitario=r.valor_unitario, valor_total=r.valor_total, arquivo_origem=r.arquivo)
             if r.id in id_final:
                 self.rastreabilidade.append(RegistroRastreabilidade(**base, situacao="AGRUPADO", id_grupo_comparacao=id_final[r.id],
                                                                     tipo_registro="ITEM_ORCAMENTARIO", justificativa="Incluído no grupo comparativo."))
@@ -362,13 +364,23 @@ class Consolidador:
             soma = sum(f.valor_total_composicao or 0 for g in self.grupos if g.fase == t.fase for f in g.fornecedores if f.nome_fornecedor == t.fornecedor)
             assert abs(soma - t.valor_agrupado) < 0.05, f"conciliação {t.fase}/{t.fornecedor}: {soma} × {t.valor_agrupado}"
 
-    def resultado(self, base_origem: str, modelo: str) -> AnaliseConsolidada:
+    def resultado(self, base_origem: str, modelo: str, nome_resultado: str = "", arquivos: list[str] | None = None) -> AnaliseConsolidada:
         self.verificar()
+        possui_precos = any(r.valor_unitario is not None or r.valor_total is not None for r in self.todos)
+        sem_preco = [f for f in self.fornecedores
+                     if not any(r.valor_unitario is not None or r.valor_total is not None for r in self.todos if r.fornecedor == f)]
+        limitacoes = list(LIMITACOES)
+        if not possui_precos:
+            limitacoes.insert(0, "A base não tem preços (colunas valor_unitario e valor_total ausentes ou vazias): a análise é só técnica "
+                                 "(equivalência, cobertura e escopo). Menor preço, oportunidades e conciliação de valores não se aplicam.")
+        elif sem_preco:
+            limitacoes.insert(0, f"Fornecedor(es) sem preços na base: {', '.join(sem_preco)}. Eles entram na equivalência técnica, mas não na "
+                                 "comparação de preços.")
         return AnaliseConsolidada(
             gerado_em=datetime.now().isoformat(timespec="seconds"), base_origem=base_origem, modelo=modelo,
             fornecedores=self.fornecedores, fases=self.fases, grupos=self.grupos, rastreabilidade=self.rastreabilidade,
             totais=self.totais, alertas=self.alertas, divergencias_escopo_modelo=self.divergencias_modelo,
-            limitacoes=LIMITACOES,
+            limitacoes=limitacoes, nome_resultado=nome_resultado, arquivos_origem=arquivos or [], possui_precos=possui_precos,
         )
 
 

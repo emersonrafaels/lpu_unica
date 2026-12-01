@@ -14,7 +14,7 @@ import webbrowser
 
 from ..config import ROOT
 
-log = logging.getLogger("lpu_unica.painel")
+log = logging.getLogger("comparador_inteligente.painel")
 WEB = ROOT / "web"
 
 
@@ -72,6 +72,6 @@ def subir(host: str = "127.0.0.1", porta: int = 8000, abrir: bool = True, caminh
     url = f"http://{host}:{porta}"
     if abrir:
         threading.Thread(target=_abrir_quando_pronto, args=(url, caminho), daemon=True).start()
-    print(f"Painel da LPU Única em {url}  (Ctrl+C para encerrar)", flush=True)
+    print(f"Painel do Comparador Inteligente de Orçamentos em {url}  (Ctrl+C para encerrar)", flush=True)
     uvicorn.run(create_app(), host=host, port=porta, log_level="warning")
     return 0

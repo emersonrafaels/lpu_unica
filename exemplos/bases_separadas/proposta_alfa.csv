@@ -1,0 +1,21 @@
+id;fornecedor;fase;id_item;descricao;especificacoes_do_edital;unidade_medida;qtd;valor_unitario;valor_total
+A01;Construtora Alfa (fictícia);Fase 1;1;PRELIMINARES, CANTEIRO E ADMINISTRAÇÃO;;;;;98.495,00
+A02;Construtora Alfa (fictícia);Fase 1;1.1;Mobilização do canteiro de obras;Inclui transporte de equipamentos, container escritório e sanitário;vb;1;18.000,00;18.000,00
+A03;Construtora Alfa (fictícia);Fase 1;1.2;Administração local (engenheiro residente + encarregado geral);;mês;4;20.000,00;80.000,00
+A04;Construtora Alfa (fictícia);Fase 1;1.3;Placa de obra em chapa galvanizada 3,0 x 1,5 m;Padrão do contratante;m²;4,5;110,00;495,00
+A05;Construtora Alfa (fictícia);Fase 1;2;DEMOLIÇÕES;;;;;9.280,00
+A06;Construtora Alfa (fictícia);Fase 1;2.1;Demolição de piso cerâmico existente;;m²;320;18,50;5.920,00
+A07;Construtora Alfa (fictícia);Fase 1;2.2;Remoção de forro de gesso;;m²;280;12,00;3.360,00
+A08;Construtora Alfa (fictícia);Fase 1;3;INSTALAÇÕES ELÉTRICAS;;;;;172.900,00
+A09;Construtora Alfa (fictícia);Fase 1;3.1;Fornecimento e instalação de infraestrutura elétrica (eletrodutos, cabos, quadros);Conforme projeto elétrico rev. 02;vb;1;145.000,00;145.000,00
+A10;Construtora Alfa (fictícia);Fase 1;3.2;Luminária LED de embutir 60x60 40W;4000K, driver incluso;un;90;310,00;27.900,00
+A11;Construtora Alfa (fictícia);Fase 1;4;REVESTIMENTOS;;;;;80.320,00
+A12;Construtora Alfa (fictícia);Fase 1;4.1;Piso vinílico em manta 2 mm, inclusive regularização de base;;m²;320;165,00;52.800,00
+A13;Construtora Alfa (fictícia);Fase 1;4.2;Pintura acrílica em paredes, 2 demãos, inclusive massa corrida;;m²;860;32,00;27.520,00
+A14;Construtora Alfa (fictícia);Fase 1;;TOTAL GERAL FASE 1;;;;;360.995,00
+A20;Construtora Alfa (fictícia);Fase 2;1;CLIMATIZAÇÃO;;;;;
+A21;Construtora Alfa (fictícia);Fase 2;1.1;Fornecimento e instalação de split hi-wall inverter 18.000 BTU/h;;un;12;6.900,00;82.800,00
+A22;Construtora Alfa (fictícia);Fase 2;1.2;Infraestrutura frigorígena (tubulação de cobre isolada);;m;180;145,00;26.100,00
+A23;Construtora Alfa (fictícia);Fase 2;2;LIMPEZA E DESMOBILIZAÇÃO;;;;;
+A24;Construtora Alfa (fictícia);Fase 2;2.1;Limpeza final de obra;;m²;1.200;6,50;7.800,00
+A25;Construtora Alfa (fictícia);Fase 2;2.2;Desmobilização do canteiro;;vb;1;9.000,00;9.000,00

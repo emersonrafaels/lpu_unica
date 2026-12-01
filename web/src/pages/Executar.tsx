@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { api, lerBase64, useApi, type ParametrosExecucao } from "../api";
 import { AoVivo } from "../components/AoVivo";
+import { SeletorBases } from "../components/SeletorBases";
 import { InfoBox, InfoTip, Loading, Notice, Rotulo } from "../components/ui";
 import { usePainel } from "../context";
-import { bytes, dataHora } from "../format";
-import type { Execucao } from "../types";
+import { num } from "../format";
+import type { Execucao, InfoBase } from "../types";
 
 const POLL_MS = 1000;
 
@@ -16,7 +17,10 @@ export function Executar() {
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
 
-  const [base, setBase] = useState("");
+  const [selecionadas, setSelecionadas] = useState<string[]>([]);
+  const [infos, setInfos] = useState<Record<string, InfoBase>>({});
+  const [nome, setNome] = useState("");
+  const [nomeFinal, setNomeFinal] = useState("");
   const [aba, setAba] = useState("");
   const [abas, setAbas] = useState<string[]>([]);
   const [provedor, setProvedor] = useState(config.modelo.split(":")[0]);
@@ -26,23 +30,39 @@ export function Executar() {
   const [paralelizarAcima, setParalelizarAcima] = useState(config.paralelizar_acima);
   const [refazer, setRefazer] = useState(false);
   const [simulado, setSimulado] = useState("");
-  const [sobre, setSobre] = useState(false);
-  const inputArq = useRef<HTMLInputElement>(null);
 
   // Retoma a execução em andamento (ou a última) ao abrir a aba.
   useEffect(() => {
     api.atual().then((r) => "id" in r && setEx(r)).catch(() => undefined);
   }, []);
 
+  // Começa com a primeira base marcada.
+  const iniciou = useRef(false);
   useEffect(() => {
-    if (!base && bases.data?.bases.length) setBase(bases.data.bases[0].caminho);
-  }, [bases.data, base]);
+    if (!iniciou.current && bases.data?.bases.length) {
+      iniciou.current = true;
+      setSelecionadas([bases.data.bases[0].caminho]);
+    }
+  }, [bases.data]);
 
+  // Abas: as das planilhas marcadas (a escolhida vale para as que a tiverem; nas demais, a primeira aba).
   useEffect(() => {
-    setAba("");
-    setAbas([]);
-    if (base && /\.xls[xm]$/i.test(base)) api.abas(base).then(setAbas).catch(() => setAbas([]));
-  }, [base]);
+    const planilhas = selecionadas.filter((c) => /\.xls[xm]$/i.test(c));
+    Promise.all(planilhas.map((c) => api.abas(c).catch(() => [] as string[]))).then((ls) => {
+      const todas = [...new Set(ls.flat())];
+      setAbas(todas);
+      if (aba && !todas.includes(aba)) setAba("");
+    });
+  }, [selecionadas.join("|")]);
+
+  // Nome que o resultado terá (BASE_RESULTADO_MATCH_CONTEXTUAL_...).
+  useEffect(() => {
+    if (!selecionadas.length) return setNomeFinal("");
+    const t = window.setTimeout(() => {
+      api.nomeResultado(selecionadas, nome.trim() || null).then((r) => setNomeFinal(r.nome)).catch(() => setNomeFinal(""));
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [selecionadas.join("|"), nome]);
 
   // Acompanha a execução enquanto ela roda.
   useEffect(() => {
@@ -54,13 +74,15 @@ export function Executar() {
   }, [ex?.id, ex?.status]);
 
   const prov = config.provedores.find((p) => p.nome === provedor);
-  const enviar = async (arquivo: File) => {
+  const enviar = async (arquivos: File[]) => {
     setErro(null);
     setEnviando(true);
     try {
-      const novo = await api.upload(arquivo.name, await lerBase64(arquivo));
+      const novos: string[] = [];
+      for (const arquivo of arquivos) novos.push((await api.upload(arquivo.name, await lerBase64(arquivo))).caminho);
       await bases.reload();
-      setBase(novo.caminho);
+      // os enviados agora ficam marcados (junto com as outras bases de dados/ já marcadas)
+      setSelecionadas((sel) => [...new Set([...(arquivos.length > 1 ? [] : sel.filter((c) => c.startsWith("dados/"))), ...novos])]);
     } catch (e) {
       setErro(e instanceof Error ? e.message : String(e));
     } finally {
@@ -71,7 +93,8 @@ export function Executar() {
   const iniciar = async () => {
     setErro(null);
     const p: ParametrosExecucao = {
-      base,
+      bases: selecionadas,
+      nome: nome.trim() || null,
       aba: aba || null,
       modelo: simulado ? null : `${provedor}:${modelo.trim()}`,
       effort: effort,
@@ -92,6 +115,10 @@ export function Executar() {
   };
 
   const rodando = ex?.status === "executando";
+  const infosSel = selecionadas.map((c) => infos[c]).filter((i): i is InfoBase => !!i && !i.erro);
+  const fornecedoresSel = [...new Set(infosSel.flatMap((i) => i.fornecedores ?? []))];
+  const fasesSel = [...new Set(infosSel.flatMap((i) => i.fases ?? []))];
+  const precos = infosSel.length ? (infosSel.every((i) => i.tem_precos) ? "todas" : infosSel.some((i) => i.tem_precos) ? "algumas" : "nenhuma") : null;
 
   return (
     <>
@@ -108,9 +135,13 @@ export function Executar() {
       <InfoBox id="executar-como-funciona" titulo="Como funciona a execução">
         <ul>
           <li>
-            <b>Base:</b> uma planilha (.xlsx ou .csv) com as propostas dos fornecedores. Colunas mínimas: <code>fornecedor</code>, <code>fase</code> e{" "}
-            <code>descricao</code>; também são lidas <code>id_item</code>, <code>unidade_medida</code>, <code>qtd</code>, <code>valor_unitario</code> e{" "}
-            <code>valor_total</code>.
+            <b>Bases:</b> uma planilha (.xlsx ou .csv) com tudo ou várias separadas (ex.: uma por fornecedor ou por fase), marcadas juntas ou
+            enviadas de uma vez. Elas são juntadas numa só análise.
+          </li>
+          <li>
+            <b>Colunas:</b> <code>id;fornecedor;fase;id_item;descricao;especificacoes_do_edital;unidade_medida;qtd</code>, com ou sem{" "}
+            <code>valor_unitario;valor_total</code>. Sem preços, a análise é só técnica: equivalência, cobertura e diferenças de escopo e de
+            quantidade. Sem a coluna <code>fornecedor</code>, o nome do arquivo vira o fornecedor.
           </li>
           <li>
             <b>Match Contextual:</b> o modelo agrupa os itens equivalentes de cada fase. As fases rodam ao mesmo tempo e as fases grandes são divididas por
@@ -144,22 +175,52 @@ export function Executar() {
         {bases.loading && <Loading what="bases" />}
         {bases.data && (
           <div className="form-grid">
-            <label className="field" style={{ gridColumn: "span 2" }}>
+            <div className="field" style={{ gridColumn: "1 / -1" }}>
               <Rotulo
-                texto="Base de propostas"
-                info="Arquivos em dados/ (suas bases) e exemplos/ (base fictícia de demonstração). Para usar outra base, envie-a ao lado: ela é salva em dados/."
+                texto="Bases de propostas"
+                info="Marque uma base com tudo ou várias bases separadas (ex.: uma por fornecedor ou por fase): elas são juntadas numa só análise. Bases em dados/ são suas; exemplos/ tem a base fictícia de demonstração."
               />
-              <select className="input" value={base} onChange={(e) => setBase(e.target.value)} disabled={rodando}>
-                {bases.data.bases.length === 0 && <option value="">Nenhuma base em dados/ — envie uma abaixo</option>}
-                {bases.data.bases.map((b) => (
-                  <option key={b.caminho} value={b.caminho}>
-                    {b.caminho} · {bytes(b.tamanho)} · {dataHora(b.modificado)}
-                  </option>
-                ))}
-              </select>
+              <SeletorBases
+                bases={bases.data.bases}
+                selecionadas={selecionadas}
+                onChange={setSelecionadas}
+                onEnviar={(fs) => void enviar(fs)}
+                enviando={enviando}
+                desabilitado={rodando}
+                aba={aba}
+                onInfos={setInfos}
+              />
+              {selecionadas.length > 0 && infosSel.length > 0 && (
+                <div className="resumo-bases small">
+                  <b>
+                    {selecionadas.length} base{selecionadas.length > 1 ? "s" : ""}
+                  </b>{" "}
+                  · {num(infosSel.reduce((n, i) => n + (i.registros ?? 0), 0))} registros · {fornecedoresSel.length} fornecedor
+                  {fornecedoresSel.length === 1 ? "" : "es"} · {fasesSel.length} fase{fasesSel.length === 1 ? "" : "s"}
+                  {precos === "nenhuma" && <span className="status-tag tom-atencao">sem preços: análise só técnica</span>}
+                  {precos === "algumas" && (
+                    <span className="status-tag tom-atencao" title="Os fornecedores sem preço entram na equivalência técnica, mas não na comparação de preços.">
+                      preços em parte das bases
+                    </span>
+                  )}
+                  {fornecedoresSel.length > 0 && fornecedoresSel.length < 2 && (
+                    <span className="status-tag tom-critico" title="A comparação precisa de pelo menos 2 fornecedores (o esperado são 3).">
+                      só 1 fornecedor
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+            <label className="field">
+              <Rotulo
+                texto="Nome do resultado"
+                info="Opcional. O resultado (pasta e arquivos) se chama BASE_RESULTADO_MATCH_CONTEXTUAL_<NOME>. Vazio = nome da base ou, com várias bases, o início comum dos nomes dos arquivos."
+              />
+              <input className="input" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="automático" disabled={rodando} />
+              {nomeFinal && <span className="mono small muted" style={{ overflowWrap: "anywhere" }}>{nomeFinal}</span>}
             </label>
             <label className="field">
-              <Rotulo texto="Aba da planilha" info="Aba da planilha onde está a base. Vazio usa a primeira. O cabeçalho é procurado nas 30 primeiras linhas." />
+              <Rotulo texto="Aba da planilha" info="Aba onde está a base. Vazio usa a primeira. Com várias planilhas, vale para as que tiverem essa aba; nas demais, a primeira." />
               <select className="input" value={aba} onChange={(e) => setAba(e.target.value)} disabled={rodando || abas.length === 0}>
                 <option value="">{abas.length ? "Primeira aba" : "— (CSV ou aba única)"}</option>
                 {abas.map((a) => (
@@ -167,39 +228,6 @@ export function Executar() {
                 ))}
               </select>
             </label>
-            <div
-              className={`dropzone${sobre ? " sobre" : ""}`}
-              role="button"
-              tabIndex={0}
-              onClick={() => inputArq.current?.click()}
-              onKeyDown={(e) => e.key === "Enter" && inputArq.current?.click()}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setSobre(true);
-              }}
-              onDragLeave={() => setSobre(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setSobre(false);
-                const f = e.dataTransfer.files[0];
-                if (f) void enviar(f);
-              }}
-            >
-              <span title="O arquivo é salvo em dados/ e fica selecionado. Um arquivo com o mesmo nome é substituído.">
-                {enviando ? "Enviando…" : "⬆ Enviar nova base (.xlsx, .csv) — arraste ou clique"}
-              </span>
-              <input
-                ref={inputArq}
-                type="file"
-                accept=".xlsx,.xlsm,.csv"
-                hidden
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void enviar(f);
-                  e.target.value = "";
-                }}
-              />
-            </div>
 
             <label className="field">
               <Rotulo texto="Provedor" info="Quem executa o modelo. Dentro do Itaú, use a IARA (Bedrock/Azure pela plataforma do banco). Provedores sem chave em config/.secrets.toml aparecem como “sem chave”." />
@@ -293,7 +321,7 @@ export function Executar() {
           <button
             className="btn btn-primary"
             onClick={iniciar}
-            disabled={rodando || !base || (!simulado && !modelo.trim())}
+            disabled={rodando || !selecionadas.length || (!simulado && !modelo.trim())}
             title={rodando ? "Já há uma execução em andamento" : "Inicia a análise em segundo plano; acompanhe o andamento abaixo"}
           >
             ▶ Executar Match Contextual

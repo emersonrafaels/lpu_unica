@@ -1,7 +1,7 @@
 @import "@fontsource-variable/archivo/wdth.css";
 
 /* ------------------------------------------------------------------------------------
-   Tema "blueprint" do painel da LPU Única (herdado do Golden Dataset): papel azulado, folhas brancas, tinta
+   Tema "blueprint" do painel do Comparador Inteligente de Orçamentos (herdado do Golden Dataset): papel azulado, folhas brancas, tinta
    marinho e azul de planta (#2450b8); fonte Archivo variável (com largura). Séries =
    catálogos de cada agente; status = paleta reservada (sempre com ícone + rótulo).
    O tema escuro mantém a mesma família (marinho), com passos próprios.
@@ -603,7 +603,7 @@ th.mono { font-family: inherit; }
 .import-columns .required { font-family: system-ui, sans-serif; font-size: 11px; font-weight: 700; color: var(--accent); }
 
 /* ------------------------------------------------------------------------------------
-   LPU Única · Match Contextual — complementos do painel
+   Comparador Inteligente de Orçamentos · Match Contextual — complementos do painel
    ------------------------------------------------------------------------------------ */
 :root { --series-4: #8a4fc4; --series-5: #c23a6e; }
 :root[data-theme="dark"] { --series-4: #b48ae6; --series-5: #ef7aa6; }
@@ -723,3 +723,20 @@ td.nowrap { white-space: nowrap; }
 @media (max-width: 640px) { .infobox-corpo { padding-left: 16px; } .infobox-corpo dl { grid-template-columns: 1fr; } }
 .forn-card dt .info-tip { margin-left: 4px; vertical-align: -2px; }
 .step { cursor: help; }
+
+/* -- Seleção de várias bases ------------------------------------------------------------ */
+.seletor-bases { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 12px; align-items: stretch; }
+@media (max-width: 860px) { .seletor-bases { grid-template-columns: 1fr; } }
+.seletor-lista { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); max-height: 300px; overflow-y: auto; }
+.seletor-pasta { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; font-size: 11.5px; font-weight: 700;
+  color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; background: var(--surface-2); border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; z-index: 1; }
+.seletor-item { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; align-items: start; padding: 8px 12px; cursor: pointer;
+  border-bottom: 1px solid var(--border); color: var(--text); font-weight: 400; }
+.seletor-item:last-child { border-bottom: 0; }
+.seletor-item:hover { background: var(--surface-2); }
+.seletor-item.marcada { background: var(--accent-soft); }
+.seletor-item input { margin-top: 3px; }
+.seletor-bases .dropzone { display: flex; flex-direction: column; gap: 6px; justify-content: center; align-items: center; line-height: 1.45; }
+.seletor-bases .dropzone[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+.resumo-bases { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--text-2); margin-top: 6px; }

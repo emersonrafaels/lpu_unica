@@ -10,11 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from lpu_unica import providers
-from lpu_unica.config import carregar_config
-from lpu_unica.pipeline import ExecucaoIncompleta, analisar
-from lpu_unica.providers import Provider, ProviderError, ProviderResponse, Usage
-from lpu_unica.schemas import ParticaoDisciplinasLLM
+from comparador_inteligente import providers
+from comparador_inteligente.config import carregar_config
+from comparador_inteligente.pipeline import ExecucaoIncompleta, analisar
+from comparador_inteligente.providers import Provider, ProviderError, ProviderResponse, Usage
+from comparador_inteligente.schemas import ParticaoDisciplinasLLM
 
 BASE = Path(__file__).resolve().parent.parent / "exemplos" / "base_ficticia.csv"
 

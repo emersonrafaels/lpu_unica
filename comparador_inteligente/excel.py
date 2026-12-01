@@ -15,6 +15,7 @@ from xlsxwriter.utility import xl_col_to_name, xl_rowcol_to_cell
 
 from .consolidar import oportunidades
 from .schemas import AnaliseConsolidada, GrupoComparacao
+from .nomes import nome_da_analise
 
 NAO_LOC = "NÃO LOCALIZADO"
 BASE_ROTULO = {"PRECO_UNITARIO": "PREÇO UNITÁRIO", "VALOR_TOTAL": "VALOR TOTAL DA COMPOSIÇÃO", "NAO_COMPARADO": "NÃO COMPARADO"}
@@ -61,7 +62,7 @@ class GeradorExcel:
         self.a = analise
         self.caminho = Path(caminho)
         self.wb = xlsxwriter.Workbook(str(self.caminho), {"strings_to_numbers": False, "nan_inf_to_errors": True})
-        self.wb.set_properties({"title": "Comparativo técnico-comercial de propostas", "subject": "Equalização de propostas", "comments": f"Base: {analise.base_origem}"})
+        self.wb.set_properties({"title": "Comparador Inteligente de Orçamentos — comparativo de propostas", "subject": "Equalização de propostas", "comments": f"Base: {analise.base_origem}"})
         self.cor = {f: CORES_FORN[i % len(CORES_FORN)] for i, f in enumerate(analise.fornecedores)}
         self.f = self._formatos()
         self.fases = [_Fase(nome=f, aba=f"Comparativo {f}"[:31], grupos=[g for g in analise.grupos if g.fase == f]) for f in analise.fases]
@@ -359,10 +360,11 @@ class GeradorExcel:
         ws.write(0, 0, "Rastreabilidade: cada registro da base original e seu destino na análise", self.f["titulo"])
         ws.write(1, 0, "AGRUPADO = está em um grupo comparativo · EXCLUIDO = categoria/subtotal/instrução/administrativo · AGREGADOR_HIERARQUICO = tem itens subordinados com valor.", self.f["sub"])
         linhas = [[t.id_registro, t.fase, t.fornecedor, t.id_item, t.descricao, t.unidade_medida or "", t.qtd, t.valor_unitario, t.valor_total,
-                   t.situacao, t.id_grupo_comparacao or "—", t.tipo_registro, t.justificativa] for t in self.a.rastreabilidade]
+                   t.situacao, t.id_grupo_comparacao or "—", t.tipo_registro, t.justificativa, t.arquivo_origem] for t in self.a.rastreabilidade]
         cols = [("ID registro", 11), ("Fase", 9), ("Fornecedor", 18), ("ID item original", 11), ("Descrição original", 55), ("Unidade", 9), ("Quantidade", 11),
-                ("Valor unitário", 14), ("Valor total", 16), ("Situação", 22), ("Grupo comparativo", 12), ("Tipo de registro", 22), ("Justificativa", 55)]
-        self.rng_rast = self._tabela(ws, 3, cols, linhas, ["txt", "txt", "txt", "txt", "wrap", "centro", "num", "moeda", "moeda", "txt", "txt", "txt", "wrap"])
+                ("Valor unitário", 14), ("Valor total", 16), ("Situação", 22), ("Grupo comparativo", 12), ("Tipo de registro", 22), ("Justificativa", 55),
+                ("Arquivo de origem", 24)]
+        self.rng_rast = self._tabela(ws, 3, cols, linhas, ["txt", "txt", "txt", "txt", "wrap", "centro", "num", "moeda", "moeda", "txt", "txt", "txt", "wrap", "txt"])
         a, b = self.rng_rast
         ws.conditional_format(a, 9, b, 9, {"type": "cell", "criteria": "==", "value": '"AGRUPADO"', "format": self.f["verde"]})
         ws.conditional_format(a, 9, b, 9, {"type": "cell", "criteria": "!=", "value": '"AGRUPADO"', "format": self.f["cinza"]})
@@ -372,9 +374,13 @@ class GeradorExcel:
         f, a = self.f, self.a
         ws.set_column(0, 0, 46)
         ws.set_column(1, 12, 20)
-        ws.write(0, 0, "Comparativo técnico-comercial de propostas — Resumo Executivo", f["titulo"])
-        ws.write(1, 0, f"Base: {a.base_origem} · Fornecedores: {', '.join(a.fornecedores)} · Modelo: {a.modelo} · Gerado em {a.gerado_em}", f["sub"])
+        ws.write(0, 0, "Comparador Inteligente de Orçamentos — Resumo Executivo", f["titulo"])
+        ws.write(1, 0, f"{nome_da_analise(a)} · Base: {a.base_origem} · Fornecedores: {', '.join(a.fornecedores)} · Modelo: {a.modelo} · "
+                       f"Gerado em {a.gerado_em}", f["sub"])
         r = 3
+        if not a.possui_precos or a.limitacoes and a.limitacoes[0].startswith("Fornecedor(es) sem preços"):
+            ws.write(2, 0, ("ATENÇÃO: " + a.limitacoes[0]) if a.limitacoes else "ATENÇÃO: base sem preços.", f["txt_b"])
+            r = 4
         totais = {(t.fase, t.fornecedor): t for t in a.totais}
         excl = self._exclusivos()
         e1, e2 = self.rng_excl
