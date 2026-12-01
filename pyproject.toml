@@ -1,0 +1,13 @@
+[project]
+name = "lpu-unica"
+version = "0.1.0"
+description = "Comparativo técnico-comercial de propostas de obra"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 150
+target-version = "py311"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+filterwarnings = ["ignore::DeprecationWarning"]

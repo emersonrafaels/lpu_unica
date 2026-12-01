@@ -1,0 +1,515 @@
+{
+ "Fase 1": {
+  "grupos": [
+   {
+    "id_grupo": "G001",
+    "disciplina": "Serviços preliminares",
+    "categoria": "Canteiro de obras",
+    "subcategoria": "Mobilização",
+    "natureza": "SERVICO",
+    "descricao_padronizada": "Mobilização e implantação do canteiro de obras (instalações provisórias)",
+    "ids_registros": [
+     "A02",
+     "B02",
+     "C02"
+    ],
+    "classificacao_equivalencia": "EQUIVALENTE",
+    "tipo_relacionamento": "1:1",
+    "comparabilidade_financeira": "COMPARAVEL_DIRETAMENTE",
+    "score_confianca": 88,
+    "justificativa_tecnica": "Os três itens têm a mesma finalidade (implantação inicial do canteiro), mesma unidade (verba) e estão no grupo de preliminares. Alfa e Beta detalham container escritório e sanitário; Gama não detalha.",
+    "divergencias_identificadas": [
+     {
+      "tipo": "ESCOPO",
+      "descricao": "Beta inclui ligações provisórias; Alfa inclui transporte de equipamentos; Gama não detalha o escopo da verba."
+     }
+    ],
+    "cobertura_indeterminada": false,
+    "hipotese_ausencia": "INDETERMINADO",
+    "justificativa_ausencia": "",
+    "requer_validacao_humana": false,
+    "motivo_validacao_humana": "",
+    "observacoes_por_fornecedor": [
+     {
+      "fornecedor": "Construtora Alfa (fictícia)",
+      "observacao": "Inclui transporte de equipamentos, container escritório e sanitário."
+     },
+     {
+      "fornecedor": "Engenharia Beta (fictícia)",
+      "observacao": "Inclui ligações provisórias."
+     },
+     {
+      "fornecedor": "Obras Gama (fictícia)",
+      "observacao": "Escopo da verba não detalhado."
+     }
+    ]
+   },
+   {
+    "id_grupo": "G002",
+    "disciplina": "Administração local e custos indiretos",
+    "categoria": "Administração local",
+    "subcategoria": "Equipe técnica",
+    "natureza": "MAO_DE_OBRA",
+    "descricao_padronizada": "Administração local da obra (equipe técnica de gestão), por mês",
+    "ids_registros": [
+     "A03",
+     "B03",
+     "C03"
+    ],
+    "classificacao_equivalencia": "EQUIVALENTE",
+    "tipo_relacionamento": "1:1",
+    "comparabilidade_financeira": "COMPARAVEL_DIRETAMENTE",
+    "score_confianca": 85,
+    "justificativa_tecnica": "Mesma finalidade, unidade (mês) e quantidade (4 meses). Somente Alfa explicita a composição da equipe (engenheiro residente + encarregado).",
+    "divergencias_identificadas": [
+     {
+      "tipo": "ESPECIFICACAO_TECNICA",
+      "descricao": "Composição da equipe declarada apenas por Alfa; Beta e Gama não especificam profissionais."
+     }
+    ],
+    "cobertura_indeterminada": false,
+    "hipotese_ausencia": "INDETERMINADO",
+    "justificativa_ausencia": "",
+    "requer_validacao_humana": false,
+    "motivo_validacao_humana": "",
+    "observacoes_por_fornecedor": []
+   },
+   {
+    "id_grupo": "G003",
+    "disciplina": "Serviços preliminares",
+    "categoria": "Canteiro de obras",
+    "subcategoria": "Sinalização",
+    "natureza": "MATERIAL",
+    "descricao_padronizada": "Placa de identificação de obra",
+    "ids_registros": [
+     "A04",
+     "B04",
+     "C04"
+    ],
+    "classificacao_equivalencia": "EQUIVALENTE",
+    "tipo_relacionamento": "1:1",
+    "comparabilidade_financeira": "COMPARAVEL_COM_RESSALVAS",
+    "score_confianca": 78,
+    "justificativa_tecnica": "Mesmo item (placa de obra). Alfa e Gama cotam por m² (3,0 x 1,5 m = 4,5 m²); Beta cota por unidade sem informar dimensões, o que impede conversão segura.",
+    "divergencias_identificadas": [
+     {
+      "tipo": "UNIDADE_MEDIDA",
+      "descricao": "Alfa e Gama em m² (4,5 m²); Beta em unidade sem dimensão informada."
+     },
+     {
+      "tipo": "ESPECIFICACAO_TECNICA",
+      "descricao": "Material (chapa galvanizada) informado apenas por Alfa."
+     }
+    ],
+    "cobertura_indeterminada": false,
+    "hipotese_ausencia": "INDETERMINADO",
+    "justificativa_ausencia": "",
+    "requer_validacao_humana": true,
+    "motivo_validacao_humana": "Confirmar dimensões da placa de Beta para converter un → m².",
+    "observacoes_por_fornecedor": []
+   },
+   {
+    "id_grupo": "G004",
+    "disciplina": "Administração local e custos indiretos",
+    "categoria": "Custos indiretos",
+    "subcategoria": "Seguros",
+    "natureza": "SERVICO",
+    "descricao_padronizada": "Seguro de responsabilidade civil da obra",
+    "ids_registros": [
+     "C05"
+    ],
+    "classificacao_equivalencia": "NAO_EQUIVALENTE",
+    "tipo_relacionamento": "1:0",
+    "comparabilidade_financeira": "NAO_COMPARAVEL",
+    "score_confianca": 70,
+    "justificativa_tecnica": "Item cotado apenas por Gama. Alfa e Beta não apresentam item de seguro; pode estar incluído no BDI (Beta declara BDI de 25% incluso).",
+    "divergencias_identificadas": [],
+    "cobertura_indeterminada": true,
+    "hipotese_ausencia": "INCORPORADO_EM_OUTRO_SERVICO",
+    "justificativa_ausencia": "Seguro costuma compor o BDI/custos indiretos; Beta declara BDI incluso nos preços.",
+    "requer_validacao_humana": true,
+    "motivo_validacao_humana": "Confirmar com Alfa e Beta se o seguro de RC está no BDI.",
+    "observacoes_por_fornecedor": []
+   },
+   {
+    "id_grupo": "G005",
+    "disciplina": "Demolições",
+    "categoria": "Demolições e retiradas",
+    "subcategoria": "Pisos",
+    "natureza": "SERVICO",
+    "descricao_padronizada": "Demolição/retirada de revestimento cerâmico de piso",
+    "ids_registros": [
+     "A06",
+     "B06",
+     "C07"
+    ],
+    "classificacao_equivalencia": "PARCIALMENTE_EQUIVALENTE",
+    "tipo_relacionamento": "1:1",
+    "comparabilidade_financeira": "COMPARAVEL_COM_RESSALVAS",
+    "score_confianca": 75,
+    "justificativa_tecnica": "Mesmo serviço e quantidade (320 m²), porém Gama inclui a remoção do entulho no preço, enquanto Beta cota a caçamba em item separado e Alfa não menciona destinação.",
+    "divergencias_identificadas": [
+     {
+      "tipo": "ESCOPO",
+      "descricao": "Gama inclui remoção do entulho; Beta cota caçambas à parte (item 2.3); Alfa não menciona."
+     }
+    ],
+    "cobertura_indeterminada": false,
+    "hipotese_ausencia": "INDETERMINADO",
+    "justificativa_ausencia": "",
+    "requer_validacao_humana": false,
+    "motivo_validacao_humana": "",
+    "observacoes_por_fornecedor": []
+   },
+   {
+    "id_grupo": "G006",
+    "disciplina": "Demolições",
+    "categoria": "Demolições e retiradas",
+    "subcategoria": "Forros",
+    "natureza": "SERVICO",
+    "descricao_padronizada": "Retirada de forro de gesso",
+    "ids_registros": [
+     "A07",
+     "B07",
+     "C08"
+    ],
+    "classificacao_equivalencia": "EQUIVALENTE",
+    "tipo_relacionamento": "1:1",
+    "comparabilidade_financeira": "COMPARAVEL_DIRETAMENTE",
+    "score_confianca": 90,
+    "justificativa_tecnica": "Mesmo serviço e unidade (m²); diferença apenas de quantitativo (Beta 300 m², demais 280 m²).",
+    "divergencias_identificadas": [
+     {
+      "tipo": "QUANTITATIVO",
+      "descricao": "Beta considera 300 m²; Alfa e Gama 280 m²."
+     }
+    ],
+    "cobertura_indeterminada": false,
+    "hipotese_ausencia": "INDETERMINADO",
+    "justificativa_ausencia": "",
+    "requer_validacao_humana": false,
+    "motivo_validacao_humana": "",
+    "observacoes_por_fornecedor": []
+   },
+   {
+    "id_grupo": "G007",
+    "disciplina": "Demolições",
+    "categoria": "Demolições e retiradas",
+    "subcategoria": "Destinação de resíduos",
+    "natureza": "SERVICO",
+    "descricao_padronizada": "Remoção de entulho com caçamba estacionária",
+    "ids_registros": [
+     "B08"
+    ],
+    "classificacao_equivalencia": "NAO_EQUIVALENTE",
+    "tipo_relacionamento": "1:0",
+    "comparabilidade_financeira": "NAO_COMPARAVEL",
+    "score_confianca": 65,
+    "justificativa_tecnica": "Somente Beta cota caçambas. Gama declara remoção de entulho incluída na demolição de piso; Alfa não menciona destinação de resíduos.",
+    "divergencias_identificadas": [],
+    "cobertura_indeterminada": true,
+    "hipotese_ausencia": "INCORPORADO_EM_OUTRO_SERVICO",
+    "justificativa_ausencia": "Gama incorpora a remoção de entulho no item 2.1; Alfa pode ter omitido ou incorporado nas demolições.",
+    "requer_validacao_humana": true,
+    "motivo_validacao_humana": "Verificar se Alfa contempla a destinação de resíduos.",
+    "observacoes_por_fornecedor": []
+   },
+   {
+    "id_grupo": "G008",
+    "disciplina": "Instalações elétricas",
+    "categoria": "Infraestrutura elétrica",
+    "subcategoria": "Distribuição de energia",
+    "natureza": "COMPOSICAO_DE_CUSTOS",
+    "descricao_padronizada": "Fornecimento de materiais e instalação da infraestrutura elétrica (eletrodutos, cabos e quadros)",
+    "ids_registros": [
+     "A09",
+     "B10",
+     "B11",
+     "C10"
+    ],
+    "classificacao_equivalencia": "EQUIVALENCIA_COMPOSTA",
+    "tipo_relacionamento": "1:N",
+    "comparabilidade_financeira": "COMPARAVEL_POR_COMPOSICAO",
+    "score_confianca": 80,
+    "justificativa_tecnica": "Alfa e Gama cotam fornecimento e instalação em uma verba; Beta separa materiais e mão de obra. Os escopos descritos (eletrodutos, cabos, quadros) coincidem.",
+    "divergencias_identificadas": [
+     {
+      "tipo": "COMPOSICAO",
+      "descricao": "Beta desmembra em materiais (3.1) e mão de obra (3.2); Alfa e Gama em verba única."
+     }
+    ],
+    "cobertura_indeterminada": false,
+    "hipotese_ausencia": "INDETERMINADO",
+    "justificativa_ausencia": "",
+    "requer_validacao_humana": true,
+    "motivo_validacao_humana": "Verbas globais: confirmar que os três escopos seguem o mesmo projeto elétrico (Alfa cita rev. 02).",
+    "observacoes_por_fornecedor": []
+   },
+   {
+    "id_grupo": "G009",
+    "disciplina": "Instalações elétricas",
+    "categoria": "Iluminação",
+    "subcategoria": "Luminárias",
+    "natureza": "MATERIAL",
+    "descricao_padronizada": "Luminária LED de embutir 60x60 (fornecimento e instalação)",
+    "ids_registros": [
+     "A10",
+     "B12",
+     "C11"
+    ],
+    "classificacao_equivalencia": "PARCIALMENTE_EQUIVALENTE",
+    "tipo_relacionamento": "1:1",
+    "comparabilidade_financeira": "COMPARAVEL_COM_RESSALVAS",
+    "score_confianca": 72,
+    "justificativa_tecnica": "Mesma aplicação e quantidade (90 un). Beta oferece 36W (625x625 mm) contra 40W de Alfa e Gama; Alfa especifica 4000K e driver incluso.",
+    "divergencias_identificadas": [
+     {
+      "tipo": "ESPECIFICACAO_TECNICA",
+      "descricao": "Potência de 36W (Beta) contra 40W (Alfa e Gama)."
+     },
+     {
+      "tipo": "ESPECIFICACAO_TECNICA",
+      "descricao": "Temperatura de cor e driver informados apenas por Alfa."
+     }
+    ],
+    "cobertura_indeterminada": false,
+    "hipotese_ausencia": "INDETERMINADO",
+    "justificativa_ausencia": "",
+    "requer_validacao_humana": false,
+    "motivo_validacao_humana": "",
+    "observacoes_por_fornecedor": []
+   },
+   {
+    "id_grupo": "G010",
+    "disciplina": "Instalações elétricas",
+    "categoria": "SPDA",
+    "subcategoria": "Manutenção de SPDA",
+    "natureza": "SERVICO",
+    "descricao_padronizada": "Revisão do sistema de proteção contra descargas atmosféricas (SPDA)",
+    "ids_registros": [
+     "C12"
+    ],
+    "classificacao_equivalencia": "NAO_EQUIVALENTE",
+    "tipo_relacionamento": "1:0",
+    "comparabilidade_financeira": "NAO_COMPARAVEL",
+    "score_confianca": 85,
+    "justificativa_tecnica": "Somente Gama cota revisão de SPDA; não há item correlato em Alfa ou Beta.",
+    "divergencias_identificadas": [],
+    "cobertura_indeterminada": false,
+    "hipotese_ausencia": "FORA_DO_ESCOPO",
+    "justificativa_ausencia": "Pode não constar do escopo do edital; verificar exigência.",
+    "requer_validacao_humana": false,
+    "motivo_validacao_humana": "",
+    "observacoes_por_fornecedor": []
+   },
+   {
+    "id_grupo": "G011",
+    "disciplina": "Revestimentos, pisos e forros",
+    "categoria": "Pisos",
+    "subcategoria": "Piso vinílico",
+    "natureza": "SERVICO",
+    "descricao_padronizada": "Piso vinílico em manta 2 mm",
+    "ids_registros": [
+     "A12",
+     "B14",
+     "C14"
+    ],
+    "classificacao_equivalencia": "PARCIALMENTE_EQUIVALENTE",
+    "tipo_relacionamento": "1:1",
+    "comparabilidade_financeira": "COMPARAVEL_COM_RESSALVAS",
+    "score_confianca": 74,
+    "justificativa_tecnica": "Mesmo material e quantidade (320 m²). Alfa e Gama incluem regularização de base; Beta não menciona.",
+    "divergencias_identificadas": [
+     {
+      "tipo": "ESCOPO",
+      "descricao": "Regularização de base incluída por Alfa e Gama; não mencionada por Beta."
+     }
+    ],
+    "cobertura_indeterminada": false,
+    "hipotese_ausencia": "INDETERMINADO",
+    "justificativa_ausencia": "",
+    "requer_validacao_humana": false,
+    "motivo_validacao_humana": "",
+    "observacoes_por_fornecedor": []
+   },
+   {
+    "id_grupo": "G012",
+    "disciplina": "Pintura",
+    "categoria": "Pintura de paredes",
+    "subcategoria": "Pintura acrílica",
+    "natureza": "SERVICO",
+    "descricao_padronizada": "Pintura acrílica em paredes, 2 demãos, sobre massa corrida",
+    "ids_registros": [
+     "A13",
+     "B15",
+     "C15"
+    ],
+    "classificacao_equivalencia": "EQUIVALENTE",
+    "tipo_relacionamento": "1:1",
+    "comparabilidade_financeira": "COMPARAVEL_DIRETAMENTE",
+    "score_confianca": 92,
+    "justificativa_tecnica": "Mesmo sistema de pintura (acrílica, 2 demãos, com massa), mesma unidade e quantidade (860 m²).",
+    "divergencias_identificadas": [],
+    "cobertura_indeterminada": false,
+    "hipotese_ausencia": "INDETERMINADO",
+    "justificativa_ausencia": "",
+    "requer_validacao_humana": false,
+    "motivo_validacao_humana": "",
+    "observacoes_por_fornecedor": []
+   }
+  ],
+  "registros_excluidos": [
+   {
+    "id_registro": "A14",
+    "tipo_registro": "TOTAL_GERAL",
+    "justificativa": "Linha de total geral da fase."
+   },
+   {
+    "id_registro": "B16",
+    "tipo_registro": "INSTRUCAO_PREENCHIMENTO",
+    "justificativa": "Observação sobre BDI e instrução de preenchimento, sem serviço."
+   },
+   {
+    "id_registro": "C16",
+    "tipo_registro": "TOTAL_GERAL",
+    "justificativa": "Linha de total geral da fase."
+   }
+  ],
+  "principais_divergencias_escopo": [
+   "Destinação de entulho: Gama inclui na demolição, Beta cota caçambas à parte e Alfa não menciona.",
+   "Seguro de responsabilidade civil cotado apenas por Gama; nos demais pode estar no BDI.",
+   "Revisão de SPDA cotada apenas por Gama.",
+   "Beta não menciona regularização de base no piso vinílico.",
+   "Instalações elétricas cotadas por verba global, o que limita a comparação de escopo."
+  ]
+ },
+ "Fase 2": {
+  "grupos": [
+   {
+    "id_grupo": "G001",
+    "disciplina": "Climatização",
+    "categoria": "Ar condicionado",
+    "subcategoria": "Split hi-wall",
+    "natureza": "COMPOSICAO_DE_CUSTOS",
+    "descricao_padronizada": "Fornecimento e instalação de split hi-wall inverter 18.000 BTU/h, com linha frigorígena",
+    "ids_registros": [
+     "A21",
+     "A22",
+     "B21",
+     "B22",
+     "C21"
+    ],
+    "classificacao_equivalencia": "EQUIVALENCIA_COMPOSTA",
+    "tipo_relacionamento": "N:N",
+    "comparabilidade_financeira": "COMPARAVEL_POR_COMPOSICAO",
+    "score_confianca": 82,
+    "justificativa_tecnica": "12 equipamentos de mesma capacidade nos três. Alfa separa equipamento instalado e tubulação (180 m = 12 x 15 m); Beta separa fornecimento e instalação com linha até 15 m; Gama cota o conjunto instalado com até 15 m de tubulação.",
+    "divergencias_identificadas": [
+     {
+      "tipo": "COMPOSICAO",
+      "descricao": "Alfa: equipamento instalado + tubulação por metro; Beta: fornecimento + instalação; Gama: item único."
+     }
+    ],
+    "cobertura_indeterminada": false,
+    "hipotese_ausencia": "INDETERMINADO",
+    "justificativa_ausencia": "",
+    "requer_validacao_humana": false,
+    "motivo_validacao_humana": "",
+    "observacoes_por_fornecedor": []
+   },
+   {
+    "id_grupo": "G002",
+    "disciplina": "Limpeza e desmobilização",
+    "categoria": "Limpeza",
+    "subcategoria": "Limpeza final",
+    "natureza": "SERVICO",
+    "descricao_padronizada": "Limpeza final de obra",
+    "ids_registros": [
+     "A24",
+     "B24",
+     "C23"
+    ],
+    "classificacao_equivalencia": "EQUIVALENTE",
+    "tipo_relacionamento": "1:1",
+    "comparabilidade_financeira": "COMPARAVEL_DIRETAMENTE",
+    "score_confianca": 86,
+    "justificativa_tecnica": "Mesmo serviço e unidade (m²). Beta inclui limpeza permanente durante a obra; Gama considera 1.250 m².",
+    "divergencias_identificadas": [
+     {
+      "tipo": "ESCOPO",
+      "descricao": "Beta inclui limpeza permanente além da final."
+     },
+     {
+      "tipo": "QUANTITATIVO",
+      "descricao": "Gama 1.250 m²; Alfa e Beta 1.200 m²."
+     }
+    ],
+    "cobertura_indeterminada": false,
+    "hipotese_ausencia": "INDETERMINADO",
+    "justificativa_ausencia": "",
+    "requer_validacao_humana": false,
+    "motivo_validacao_humana": "",
+    "observacoes_por_fornecedor": []
+   },
+   {
+    "id_grupo": "G003",
+    "disciplina": "Limpeza e desmobilização",
+    "categoria": "Desmobilização",
+    "subcategoria": "Desmobilização do canteiro",
+    "natureza": "SERVICO",
+    "descricao_padronizada": "Desmobilização do canteiro de obras",
+    "ids_registros": [
+     "A25",
+     "B25",
+     "C24"
+    ],
+    "classificacao_equivalencia": "EQUIVALENTE",
+    "tipo_relacionamento": "1:1",
+    "comparabilidade_financeira": "COMPARAVEL_DIRETAMENTE",
+    "score_confianca": 88,
+    "justificativa_tecnica": "Mesmo serviço, verba única nos três. Gama acrescenta 'entrega da obra'.",
+    "divergencias_identificadas": [],
+    "cobertura_indeterminada": false,
+    "hipotese_ausencia": "INDETERMINADO",
+    "justificativa_ausencia": "",
+    "requer_validacao_humana": false,
+    "motivo_validacao_humana": "",
+    "observacoes_por_fornecedor": []
+   },
+   {
+    "id_grupo": "G004",
+    "disciplina": "Administração local e custos indiretos",
+    "categoria": "Documentação técnica",
+    "subcategoria": "As-built",
+    "natureza": "SERVICO",
+    "descricao_padronizada": "Elaboração de as-built e manual de operação e manutenção",
+    "ids_registros": [
+     "B26"
+    ],
+    "classificacao_equivalencia": "NAO_EQUIVALENTE",
+    "tipo_relacionamento": "1:0",
+    "comparabilidade_financeira": "NAO_COMPARAVEL",
+    "score_confianca": 70,
+    "justificativa_tecnica": "Somente Beta cota as-built e manual; Gama menciona 'entrega da obra', que pode englobar documentação.",
+    "divergencias_identificadas": [],
+    "cobertura_indeterminada": true,
+    "hipotese_ausencia": "INCORPORADO_EM_OUTRO_SERVICO",
+    "justificativa_ausencia": "Gama pode incluir na 'entrega da obra'; Alfa não menciona.",
+    "requer_validacao_humana": true,
+    "motivo_validacao_humana": "Confirmar se as-built é exigido no edital e se Alfa/Gama o contemplam.",
+    "observacoes_por_fornecedor": []
+   }
+  ],
+  "registros_excluidos": [
+   {
+    "id_registro": "C25",
+    "tipo_registro": "TOTAL_GERAL",
+    "justificativa": "Linha de total geral da fase."
+   }
+  ],
+  "principais_divergencias_escopo": [
+   "As-built e manual de O&M cotados apenas por Beta.",
+   "Climatização com composições diferentes, comparável apenas pelo valor total do conjunto."
+  ]
+ }
+}

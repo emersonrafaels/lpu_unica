@@ -1,0 +1,69 @@
+# LPU Única — comparativo técnico-comercial de propostas
+# Ajustes só desta máquina: config/settings.local.toml (fora do git), lido depois deste arquivo.
+# Segredos (anthropic_api_key...) ficam em config/.secrets.toml.
+
+[execucao]
+# Usado por `python main.py` sem argumentos. Argumentos na linha de comando têm prioridade.
+base = ""                  # caminho da base consolidada (.xlsx/.xlsm/.csv); vazio = único arquivo encontrado em dados/
+aba = ""                   # aba da planilha; vazio = primeira
+saida = ""                 # pasta de saída; vazio = saida/<nome da base>
+simulado = ""              # JSON de respostas simuladas (roda sem chamar o modelo); vazio = usa o modelo
+abrir_excel = false        # abre o Excel do resultado ao terminar (Windows)
+
+[llm]
+# "provedor:modelo" — anthropic, openai, google ou iara (ver lpu_unica/providers)
+modelo = "anthropic:claude-opus-5-5"
+# Dentro do Itaú: com as chaves da IARA em config/.secrets.toml (iara_client_id + iara_client_secret), a execução usa
+# este modelo sozinha, mesmo que a chave da Anthropic continue no arquivo. "iara:claude-opus-5-5" vai pelo bedrock.
+# Vazio = nunca troca. --modelo (ou a variável LPU_MODELO) tem prioridade sobre os dois.
+modelo_iara = "iara:claude-opus-5-5"
+effort = "high"            # "medium" responde mais rápido; vazio = padrão do modelo; low | medium | high | xhigh | max
+max_tokens = 64000         # a resposta só referencia ids de registros, então cabe ~300 grupos por chamada
+timeout_s = 900
+max_retries = 4
+# Velocidade: fases rodam em paralelo; fases com mais de `paralelizar_acima` registros são divididas por disciplina
+# (1 chamada curta de classificação + 1 chamada por disciplina, todas em paralelo). Abaixo disso, 1 chamada por fase.
+# Valor menor = mais rápido, mas equivalências entre disciplinas diferentes deixam de ser vistas na mesma chamada.
+paralelizar_acima = 80
+max_paralelo = 6           # máximo de chamadas simultâneas ao provedor (respeite o limite de taxa da sua conta)
+max_registros_por_chamada = 260   # teto de registros por chamada de equivalência (disciplinas maiores são divididas)
+cache = true               # checkpoints: reutiliza chamadas (cache_llm/) e fases (checkpoints/) já concluídas; --refazer ignora
+
+[analise]
+score_minimo_sem_validacao = 80   # abaixo disso o grupo vai para a aba Validação Humana
+top_oportunidades = 15
+top_divergencias = 10
+
+[llm.provider_options.iara]
+# IARA GenAI (plataforma de LLM do Itaú; usada só quando o modelo é "iara:..."). Credenciais em config/.secrets.toml.
+environment = "dev"          # dev | homol | prod
+provider = "azure_openai"    # backend de um modelo fora do catálogo abaixo; "iara:bedrock/<modelo>" força o backend
+json_mode = "json_schema"    # se o backend recusar response_format com schema: "json_object" ou "prompt"
+pdf_mode = "text"            # não usado aqui (a análise só envia texto)
+enable_polling = true        # espera a resposta quando a IARA enfileira a inferência
+
+[llm.provider_options.iara.models]
+# Catálogo da IARA (documentação "Modelos", coluna Model (SDK)) por backend: "iara:claude-opus-5-5" vai para o
+# bedrock sem precisar escrever "iara:bedrock/claude-opus-5-5". Para a análise, prefira os modelos mais fortes
+# (claude-opus-5-5, claude-sonnet-5, gpt-5.5): a equivalência técnica exige raciocínio e respostas longas.
+azure_openai = [
+  "gpt-6.1-sol", "gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5",
+  "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.2", "gpt-5.1",
+  "gpt-5", "gpt-5-mini", "gpt-5-nano",
+  "gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o", "gpt-4o-mini", "o3",
+  "gpt-oss-20b", "gpt-oss-120b", "kimi-k3",
+]
+bedrock = [
+  "claude-opus-5-5", "claude-sonnet-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6-v1", "claude-sonnet-4-6",
+  "claude-opus-4-1-20250805",
+  "amazon.nova-pro-v1:0", "amazon.nova-lite-v1:0", "amazon.nova-micro-v1:0",
+  "llama4-maverick-17b-instruct", "llama4-scout-17b-instruct",
+  "llama3-3-70b-instruct", "llama3-1-70b-instruct", "llama3-1-8b-instruct", "llama3-70b-instruct", "llama3-8b-instruct",
+  "qwen3-32b", "qwen3-coder-30b-a3b",
+  "deepseek-v4-pro", "deepseek-v4-flash", "deepseek-v3.2",
+  "mistral-large-2402", "mistral-small-2402", "mixtral-8x7b-instruct", "mistral-7b-instruct",
+  "gemma-3-27b-it", "gemma-3-12b-it", "gemma-3-4b-it",
+]
+vertex = [
+  "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash",
+]

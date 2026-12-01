@@ -1,0 +1,11 @@
+# segredos e ambiente local
+config/.secrets.toml
+config/settings.local.toml
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# saídas das análises (bases reais de propostas não vão para o git)
+saida/
+dados/

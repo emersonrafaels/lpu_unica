@@ -1,0 +1,677 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LPU Única — Match Contextual</title>
+<style>
+:root {
+  --bg: #f7f6f3; --surface: #ffffff; --surface-2: #f0eee9; --text: #1d1d1b; --muted: #5f5e5a; --line: #d9d6cf;
+  --accent: #1f5f8b; --accent-soft: #e3eef6; --model: #7a4a12; --model-soft: #f8ecdc; --ok: #2f6b3a; --ok-soft: #e2f0e4;
+  --warn: #8a5a00; --warn-soft: #fbf0d4; --bad: #9a2c2c; --bad-soft: #f8e1e1; --code-bg: #efede8;
+  --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+  --sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161615; --surface: #1f1f1d; --surface-2: #272724; --text: #ecebe6; --muted: #a5a39b; --line: #3a3935;
+    --accent: #7db4dc; --accent-soft: #1d2f3c; --model: #e2b07a; --model-soft: #3a2a18; --ok: #8cc99a; --ok-soft: #1f3324;
+    --warn: #e6c069; --warn-soft: #3a3018; --bad: #e79a9a; --bad-soft: #3d2222; --code-bg: #2a2a27;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #161615; --surface: #1f1f1d; --surface-2: #272724; --text: #ecebe6; --muted: #a5a39b; --line: #3a3935;
+  --accent: #7db4dc; --accent-soft: #1d2f3c; --model: #e2b07a; --model-soft: #3a2a18; --ok: #8cc99a; --ok-soft: #1f3324;
+  --warn: #e6c069; --warn-soft: #3a3018; --bad: #e79a9a; --bad-soft: #3d2222; --code-bg: #2a2a27;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 var(--sans); }
+a { color: var(--accent); }
+code, pre, kbd { font-family: var(--mono); font-size: .88em; }
+code { background: var(--code-bg); padding: .1em .35em; border-radius: 4px; }
+pre { background: var(--code-bg); padding: 14px 16px; border-radius: 8px; overflow-x: auto; line-height: 1.5; margin: 12px 0 20px; }
+pre code { background: none; padding: 0; }
+pre .c { color: var(--muted); }
+
+.layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); max-width: 1180px; margin: 0 auto; gap: 48px; padding: 0 24px; }
+nav.toc { position: sticky; top: 0; align-self: start; height: 100vh; overflow-y: auto; padding: 40px 0; font-size: 14px; }
+nav.toc .brand { font-weight: 700; font-size: 15px; margin-bottom: 18px; }
+nav.toc .brand span { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
+nav.toc ol { list-style: none; margin: 0; padding: 0; counter-reset: s; }
+nav.toc li { counter-increment: s; }
+nav.toc a { display: block; padding: 5px 10px; border-left: 2px solid var(--line); color: var(--muted); text-decoration: none; }
+nav.toc a::before { content: counter(s) ". "; }
+nav.toc a:hover { color: var(--text); border-left-color: var(--accent); }
+main { padding: 40px 0 96px; min-width: 0; }
+
+header.hero { padding-bottom: 28px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.eyebrow { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+h1 { font-size: 34px; line-height: 1.2; margin: 6px 0 12px; letter-spacing: -.01em; }
+.lede { font-size: 18px; color: var(--muted); max-width: 62ch; margin: 0; }
+h2 { font-size: 24px; margin: 56px 0 8px; padding-top: 8px; letter-spacing: -.005em; }
+header.hero h2 { margin: 0 0 12px; padding-top: 0; }
+h3 { font-size: 18px; margin: 32px 0 6px; }
+p, li { max-width: 72ch; }
+.muted { color: var(--muted); }
+
+.io { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 12px; align-items: stretch; margin: 24px 0 0; }
+.io .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.io .card b { display: block; margin-bottom: 4px; }
+.io .card small { color: var(--muted); font-size: 14px; line-height: 1.45; display: block; }
+.io .arrow { align-self: center; color: var(--muted); font-size: 20px; }
+
+figure { margin: 20px 0 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+figure .scroll { overflow-x: auto; }
+figcaption { font-size: 14px; color: var(--muted); margin-top: 10px; }
+svg.flow { display: block; width: 100%; min-width: 560px; max-width: 760px; margin: 0 auto; height: auto; }
+svg.flow text { font-family: var(--sans); fill: var(--text); }
+svg.flow .t { font-size: 14px; font-weight: 600; }
+svg.flow .s { font-size: 12px; fill: var(--muted); }
+svg.flow .lbl { font-size: 11.5px; fill: var(--muted); }
+svg.flow .box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+svg.flow .box.code { fill: var(--accent-soft); stroke: var(--accent); }
+svg.flow .box.model { fill: var(--model-soft); stroke: var(--model); }
+svg.flow .box.ckpt { fill: var(--ok-soft); stroke: var(--ok); }
+svg.flow .group { fill: none; stroke: var(--muted); stroke-dasharray: 6 5; stroke-width: 1.2; }
+svg.flow .grouptitle { font-size: 11.5px; font-weight: 700; letter-spacing: .06em; fill: var(--muted); }
+svg.flow .edge { stroke: var(--muted); stroke-width: 1.5; fill: none; marker-end: url(#seta); }
+svg.flow .edge.dash { stroke-dasharray: 5 4; }
+svg.flow #seta path { fill: var(--muted); }
+
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--muted); margin-top: 12px; justify-content: center; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; border: 1.5px solid; }
+
+.steps { counter-reset: st; list-style: none; padding: 0; margin: 16px 0; }
+.steps > li { counter-increment: st; position: relative; padding: 0 0 22px 48px; border-left: 2px solid var(--line); margin-left: 15px; max-width: none; }
+.steps > li:last-child { border-left-color: transparent; padding-bottom: 0; }
+.steps > li::before { content: counter(st); position: absolute; left: -16px; top: -2px; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--surface); border: 2px solid var(--accent); color: var(--accent); font-weight: 700; font-size: 14px; display: grid; place-items: center; }
+.steps > li.model::before { border-color: var(--model); color: var(--model); }
+.steps h4 { margin: 0 0 4px; font-size: 16px; }
+.steps p, .steps ul { margin: 4px 0; }
+.where { font-size: 13px; color: var(--muted); }
+.tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px; margin-left: 6px; vertical-align: 2px; }
+.tag.code { background: var(--accent-soft); color: var(--accent); }
+.tag.model { background: var(--model-soft); color: var(--model); }
+
+.timeline { display: grid; grid-template-columns: minmax(120px, 210px) 1fr; gap: 6px 12px; font-size: 13px; align-items: center; margin-top: 8px; }
+.timeline .name { color: var(--muted); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.timeline .track { position: relative; height: 18px; background: var(--surface-2); border-radius: 4px; }
+.timeline .bar { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: var(--model); opacity: .85; }
+.timeline .bar.part { background: var(--accent); }
+.timeline .bar.f2 { background: var(--ok); }
+.timeline .axis { grid-column: 2; display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
+
+.compare { display: grid; gap: 10px; margin: 12px 0; }
+.compare .row { display: grid; grid-template-columns: minmax(150px, 260px) 1fr; gap: 12px; align-items: center; font-size: 14px; }
+.compare .bar { height: 26px; border-radius: 6px; background: var(--accent); color: #fff; font-weight: 600; font-size: 13px; display: flex; align-items: center; padding: 0 10px; white-space: nowrap; }
+:root[data-theme="dark"] .compare .bar { color: #10202c; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .compare .bar { color: #10202c; } }
+
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+.panel h4 { margin: 0 0 6px; font-size: 15px; }
+.panel p, .panel ul { margin: 4px 0; font-size: 15px; }
+.panel ul { padding-left: 20px; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14.5px; margin: 12px 0 20px; }
+.tablewrap { overflow-x: auto; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { background: var(--surface-2); font-weight: 600; font-size: 13.5px; }
+td code { white-space: nowrap; }
+
+.callout { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; }
+.callout.warn { border-color: var(--warn); background: var(--warn-soft); }
+.callout p { margin: 0; }
+.tree { font-family: var(--mono); font-size: 13.5px; line-height: 1.7; }
+.tree .d { color: var(--muted); }
+
+footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; gap: 0; padding: 0 16px; }
+  nav.toc { position: static; height: auto; padding: 24px 0 0; }
+  nav.toc ol { display: flex; flex-wrap: wrap; gap: 4px; }
+  nav.toc a { border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 13px; }
+  main { padding-top: 24px; }
+  h1 { font-size: 28px; }
+  .io { grid-template-columns: 1fr; }
+  .io .arrow { transform: rotate(90deg); justify-self: center; }
+  .grid2 { grid-template-columns: 1fr; }
+  .timeline { grid-template-columns: 110px 1fr; }
+  .compare .row { grid-template-columns: 1fr; gap: 4px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc" aria-label="Sumário">
+  <div class="brand">LPU Única<span>Match Contextual</span></div>
+  <ol>
+    <li><a href="#visao">Visão geral</a></li>
+    <li><a href="#fluxo">Fluxo de execução</a></li>
+    <li><a href="#etapas">Etapa por etapa</a></li>
+    <li><a href="#paralelo">Paralelismo</a></li>
+    <li><a href="#checkpoints">Checkpoints e retomada</a></li>
+    <li><a href="#garantias">Garantias de integridade</a></li>
+    <li><a href="#excel">O Excel gerado</a></li>
+    <li><a href="#uso">Como executar</a></li>
+    <li><a href="#config">Configuração</a></li>
+    <li><a href="#entrada">Base de entrada</a></li>
+    <li><a href="#codigo">Estrutura do código</a></li>
+  </ol>
+</nav>
+
+<main>
+<header class="hero">
+  <div class="eyebrow">LPU Única · documentação do produto</div>
+  <h1>Match Contextual</h1>
+  <h2>Caso: Comparação de Orçamentos de Obras - Esther Towers</h2>
+  <p class="lede">Funcionalidade da LPU Única que equaliza as propostas de três fornecedores de uma obra, fase por fase.
+    Reconhece itens equivalentes pelo contexto técnico (finalidade, material, método, hierarquia), mesmo quando descritos de
+    formas diferentes. Também aponta lacunas de escopo e compara preços apenas onde a comparação é válida.</p>
+  <div class="io">
+    <div class="card"><b>Entrada</b><small>Base consolidada (.xlsx, .xlsm ou .csv) com as propostas dos fornecedores, separadas por fase.</small></div>
+    <div class="arrow" aria-hidden="true">→</div>
+    <div class="card"><b>Match Contextual</b><small>Modelo de linguagem agrupa itens equivalentes; o Python consolida valores e verifica tudo.</small></div>
+    <div class="arrow" aria-hidden="true">→</div>
+    <div class="card"><b>Saída</b><small><code>BASE_RESULTADO_MATCH_CONTEXTUAL_&lt;BASE&gt;</code>: Excel com 7 abas, relatório HTML e JSON.</small></div>
+  </div>
+</header>
+
+<!-- ============================================================ -->
+<section id="visao">
+<h2>Visão geral</h2>
+<p>Cada fornecedor organiza o orçamento de um jeito: nomes diferentes, hierarquias diferentes, um serviço em um item ou
+  dividido em vários, unidades de medida distintas. Comparar linha a linha pelo código do item não funciona.</p>
+<p>O Match Contextual não depende do texto nem do código do item: compara o significado técnico de cada item, usando a
+  hierarquia do orçamento como contexto. O trabalho é dividido em duas partes com responsabilidades bem separadas:</p>
+<div class="grid2">
+  <div class="panel">
+    <h4>O modelo de linguagem decide <span class="tag model">julgamento técnico</span></h4>
+    <ul>
+      <li>quais itens são equivalentes entre fornecedores;</li>
+      <li>classificação de equivalência, cobertura e comparabilidade;</li>
+      <li>descrição padronizada, justificativas e divergências de escopo.</li>
+    </ul>
+    <p class="muted">Ele responde apenas com <b>ids de registros</b>, nunca com preços ou quantidades.</p>
+  </div>
+  <div class="panel">
+    <h4>O Python garante <span class="tag code">determinístico</span></h4>
+    <ul>
+      <li>valores copiados da base original, sem arredondar nem inventar;</li>
+      <li>cada registro contado uma única vez;</li>
+      <li>menor preço só quando a comparação é válida;</li>
+      <li>conciliação com os totais declarados e geração do Excel.</li>
+    </ul>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="fluxo">
+<h2>Fluxo de execução</h2>
+<p>Do comando <code>python main.py</code> até o Excel verificado. As fases são analisadas ao mesmo tempo; dentro de uma
+  fase grande, as chamadas ao modelo também rodam em paralelo.</p>
+
+<figure>
+<div class="scroll">
+<svg class="flow" viewBox="0 0 720 960" role="img" aria-labelledby="flow-title flow-desc">
+  <title id="flow-title">Fluxo de execução do Match Contextual</title>
+  <desc id="flow-desc">main.py lê a configuração e a base; cada fase é analisada em paralelo pelo modelo, com checkpoint;
+    os resultados são consolidados em Python, gravados em JSON e transformados no Excel, que é verificado.</desc>
+  <defs>
+    <marker id="seta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <!-- topo -->
+  <rect class="box code" x="140" y="20" width="440" height="56" rx="10"/>
+  <text class="t" x="360" y="44" text-anchor="middle">main.py — ponto de entrada</text>
+  <text class="s" x="360" y="63" text-anchor="middle">argumentos da linha de comando + seção [execucao]</text>
+  <line class="edge" x1="360" y1="76" x2="360" y2="108"/>
+
+  <rect class="box code" x="140" y="110" width="440" height="56" rx="10"/>
+  <text class="t" x="360" y="134" text-anchor="middle">Configuração</text>
+  <text class="s" x="360" y="153" text-anchor="middle">settings.toml · chaves em .secrets.toml</text>
+  <line class="edge" x1="360" y1="166" x2="360" y2="198"/>
+
+  <rect class="box code" x="140" y="200" width="440" height="56" rx="10"/>
+  <text class="t" x="360" y="224" text-anchor="middle">Leitura da base</text>
+  <text class="s" x="360" y="243" text-anchor="middle">colunas reconhecidas · números BR · hierarquia por id_item</text>
+  <line class="edge" x1="360" y1="256" x2="360" y2="282"/>
+
+  <!-- grupo por fase -->
+  <rect class="group" x="30" y="284" width="660" height="380" rx="14"/>
+  <text class="grouptitle" x="52" y="308">PARA CADA FASE — TODAS AO MESMO TEMPO</text>
+  <text class="lbl" x="52" y="326">até max_paralelo chamadas simultâneas ao modelo · cada chamada concluída é salva em cache_llm/</text>
+
+  <rect class="box ckpt" x="190" y="342" width="340" height="50" rx="10"/>
+  <text class="t" x="360" y="363" text-anchor="middle">Checkpoint da fase existe?</text>
+  <text class="s" x="360" y="381" text-anchor="middle">sim → reaproveita e vai direto à consolidação</text>
+
+  <path class="edge" d="M300,392 L200,430"/>
+  <path class="edge" d="M420,392 L520,430"/>
+  <text class="lbl" x="230" y="414" text-anchor="end">não, fase pequena</text>
+  <text class="lbl" x="490" y="414">não, fase grande</text>
+
+  <rect class="box model" x="55" y="432" width="285" height="56" rx="10"/>
+  <text class="t" x="197" y="455" text-anchor="middle">1 chamada de equivalência</text>
+  <text class="s" x="197" y="474" text-anchor="middle">≤ paralelizar_acima registros (80 linhas)</text>
+
+  <rect class="box model" x="380" y="432" width="285" height="56" rx="10"/>
+  <text class="t" x="522" y="455" text-anchor="middle">1. Partição por disciplina</text>
+  <text class="s" x="522" y="474" text-anchor="middle">chamada curta · lotes de 300 linhas em paralelo</text>
+  <line class="edge" x1="522" y1="488" x2="522" y2="514"/>
+
+  <rect class="box model" x="380" y="516" width="285" height="56" rx="10"/>
+  <text class="t" x="522" y="539" text-anchor="middle">2. Equivalência por disciplina</text>
+  <text class="s" x="522" y="558" text-anchor="middle">uma chamada por disciplina, em paralelo</text>
+
+  <path class="edge dash" d="M340,460 L378,460"/>
+  <text class="lbl" x="197" y="508" text-anchor="middle">resposta cortada no limite de</text>
+  <text class="lbl" x="197" y="523" text-anchor="middle">tokens → refaz no modo dividido ⇢</text>
+
+  <path class="edge" d="M197,488 L197,535 L300,598"/>
+  <path class="edge" d="M522,572 L420,598"/>
+
+  <rect class="box ckpt" x="190" y="600" width="340" height="50" rx="10"/>
+  <text class="t" x="360" y="621" text-anchor="middle">Grava checkpoint da fase</text>
+  <text class="s" x="360" y="639" text-anchor="middle">checkpoints/&lt;fase&gt;_&lt;hash&gt;.json</text>
+
+  <line class="edge" x1="360" y1="664" x2="360" y2="696"/>
+
+  <!-- base -->
+  <rect class="box code" x="140" y="698" width="440" height="56" rx="10"/>
+  <text class="t" x="360" y="722" text-anchor="middle">Consolidação determinística</text>
+  <text class="s" x="360" y="741" text-anchor="middle">valores da base · menor preço válido · conciliação · verificações</text>
+  <line class="edge" x1="360" y1="754" x2="360" y2="786"/>
+
+  <rect class="box code" x="140" y="788" width="440" height="56" rx="10"/>
+  <text class="t" x="360" y="812" text-anchor="middle">BASE_RESULTADO_MATCH_CONTEXTUAL_&lt;BASE&gt;.json</text>
+  <text class="s" x="360" y="831" text-anchor="middle">grupos, rastreabilidade, totais, alertas, limitações</text>
+  <line class="edge" x1="360" y1="844" x2="360" y2="876"/>
+
+  <rect class="box code" x="140" y="878" width="440" height="56" rx="10"/>
+  <text class="t" x="360" y="902" text-anchor="middle">Excel + relatório HTML + verificação</text>
+  <text class="s" x="360" y="921" text-anchor="middle">7 abas · fórmulas · abre e confere referências</text>
+</svg>
+</div>
+<div class="legend">
+  <span><i style="background:var(--accent-soft);border-color:var(--accent)"></i>Python (determinístico)</span>
+  <span><i style="background:var(--model-soft);border-color:var(--model)"></i>Chamada ao modelo</span>
+  <span><i style="background:var(--ok-soft);border-color:var(--ok)"></i>Checkpoint</span>
+</div>
+<figcaption>As fases nunca se misturam: cada uma é analisada e consolidada separadamente, e a comparação entre fornecedores
+  acontece só dentro da mesma fase.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="etapas">
+<h2>Etapa por etapa</h2>
+<ol class="steps">
+  <li>
+    <h4>Ponto de entrada <span class="tag code">main.py</span></h4>
+    <p>Resolve a base a analisar, nesta ordem: argumento da linha de comando → <code>[execucao].base</code> no
+      <code>settings.toml</code> → único arquivo em <code>dados/</code>. Define a pasta de saída (padrão
+      <code>saida/&lt;BASE_RESULTADO_MATCH_CONTEXTUAL_NOME DA BASE&gt;/</code>) e configura o log.</p>
+    <p class="where">main.py</p>
+  </li>
+  <li>
+    <h4>Configuração <span class="tag code">config.py</span></h4>
+    <p>Lê <code>config/settings.toml</code> e exporta
+      as chaves de <code>.secrets.toml</code> para o ambiente. Carrega o prompt de sistema de
+      <code>config/prompt_sistema.md</code>.</p>
+    <p class="where">lpu_unica/config.py</p>
+  </li>
+  <li>
+    <h4>Leitura da base <span class="tag code">loader.py</span></h4>
+    <ul>
+      <li>Encontra a linha de cabeçalho e reconhece as colunas por nome e sinônimos (<code>quantidade</code>, <code>preço unitário</code>…).</li>
+      <li>Detecta o padrão decimal do arquivo inteiro (<code>1.234,56</code> × <code>1234.56</code>); célula vazia vira vazio, nunca zero.</li>
+      <li>Monta a hierarquia pelo <code>id_item</code> de cada fornecedor e fase: <code>1.1.2</code> é filho de <code>1.1</code>, que é filho de <code>1</code>.</li>
+      <li>Marca como <b>agregador</b> todo registro com itens subordinados que têm valor (categorias e subtotais). Agregadores não vão para o modelo.</li>
+    </ul>
+    <p class="where">lpu_unica/loader.py</p>
+  </li>
+  <li class="model">
+    <h4>Match Contextual <span class="tag model">llm.py</span></h4>
+    <p>Para cada fase, ao mesmo tempo, os registros candidatos são enviados ao modelo como JSON, um por linha, com a
+      hierarquia como contexto. O modelo devolve, num formato estruturado e validado:</p>
+    <ul>
+      <li><b>grupos</b>: ids equivalentes, classificação, comparabilidade, score, justificativa e divergências;</li>
+      <li><b>registros excluídos</b>: totais, instruções e linhas administrativas, com o motivo;</li>
+      <li><b>principais divergências de escopo</b> da fase.</li>
+    </ul>
+    <p>Fases pequenas usam uma chamada; fases grandes, o modo dividido (veja <a href="#paralelo">Paralelismo</a>).</p>
+    <p class="where">lpu_unica/llm.py · lpu_unica/schemas.py · config/prompt_sistema.md</p>
+  </li>
+  <li>
+    <h4>Consolidação <span class="tag code">consolidar.py</span></h4>
+    <ul>
+      <li>Valida cada id devolvido: inexistente, de outra fase, agregador ou repetido → descartado, com alerta.</li>
+      <li>Registros que o modelo esqueceu viram grupos “não classificados”, que vão para validação humana.</li>
+      <li>Preenche descrições, unidades, quantidades e preços a partir da base.</li>
+      <li>Calcula o menor preço e a diferença percentual, e separa as divergências de preço unitário, quantidade e valor total.</li>
+      <li>Concilia o valor de cada categoria com a soma dos filhos, e o total geral com a soma dos itens analisados.</li>
+      <li>Verificação final: nenhum registro em dois lugares, nenhum fora da rastreabilidade, totais batendo.</li>
+    </ul>
+    <p class="where">lpu_unica/consolidar.py</p>
+  </li>
+  <li>
+    <h4>JSON e Excel <span class="tag code">excel.py</span></h4>
+    <p>Grava <code>BASE_RESULTADO_MATCH_CONTEXTUAL_&lt;BASE&gt;.json</code> (a fonte de verdade) e gera o Excel a partir dele. Por isso, dá para
+      regenerar só o Excel com <code>python main.py --excel …json</code>, sem chamar o modelo.</p>
+    <p class="where">lpu_unica/pipeline.py · lpu_unica/excel.py</p>
+  </li>
+  <li>
+    <h4>Verificação do arquivo <span class="tag code">verificacao.py</span></h4>
+    <p>Reabre o .xlsx, confere as abas obrigatórias, os parênteses das fórmulas e as referências entre abas. Se encontrar
+      problema, o programa termina com código 1.</p>
+    <p class="where">lpu_unica/verificacao.py</p>
+  </li>
+</ol>
+</section>
+
+<!-- ============================================================ -->
+<section id="paralelo">
+<h2>Paralelismo</h2>
+<p>Há três níveis, todos sob um <b>limite global</b> de chamadas simultâneas ao provedor (<code>max_paralelo</code>,
+  padrão 6), para respeitar o limite de taxa da conta:</p>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Nível</th><th>Quando</th><th>Efeito</th></tr></thead>
+  <tbody>
+    <tr><td>Fases simultâneas</td><td>sempre</td><td>o tempo total passa a ser o da fase mais lenta, não a soma das fases</td></tr>
+    <tr><td>Partição em lotes</td><td>fase com mais de <code>paralelizar_acima</code> registros</td><td>a classificação por disciplina é feita em lotes de 300, todos ao mesmo tempo</td></tr>
+    <tr><td>Disciplinas simultâneas</td><td>idem</td><td>uma chamada de equivalência por disciplina, em paralelo; a fase leva o tempo da maior disciplina</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>Tempos medidos na base de exemplo</h3>
+<p class="muted">Base fictícia com 65 registros, três fornecedores e duas fases. Modelo: Claude Opus 5.5, effort high.</p>
+<div class="compare" role="img" aria-label="Comparação de tempos: em série cerca de 125 segundos, fases em paralelo 90 segundos, com divisão por disciplina 54 segundos">
+  <div class="row"><span>Em série (uma fase após a outra)</span><div class="bar" style="width:100%">~125 s</div></div>
+  <div class="row"><span>Fases em paralelo</span><div class="bar" style="width:72%">90 s</div></div>
+  <div class="row"><span>Fases em paralelo + divisão por disciplina</span><div class="bar" style="width:43%">54 s</div></div>
+</div>
+
+<h3>Linha do tempo do modo dividido</h3>
+<p>Com a divisão forçada na Fase 1: a partição leva ~8 s e libera 7 chamadas por disciplina. Com o limite de 6
+  simultâneas, as duas últimas só começam quando outra termina.</p>
+<figure>
+<div class="timeline" role="img" aria-label="Linha do tempo das chamadas ao modelo no modo dividido">
+  <div class="name">F2 · equivalência</div><div class="track"><div class="bar f2" style="left:0%;width:76%"></div></div>
+  <div class="name">F1 · partição</div><div class="track"><div class="bar part" style="left:0%;width:16%"></div></div>
+  <div class="name">F1 · outros</div><div class="track"><div class="bar" style="left:16%;width:12%"></div></div>
+  <div class="name">F1 · pintura</div><div class="track"><div class="bar" style="left:16%;width:30%"></div></div>
+  <div class="name">F1 · administração local</div><div class="track"><div class="bar" style="left:16%;width:36%"></div></div>
+  <div class="name">F1 · demolições</div><div class="track"><div class="bar" style="left:16%;width:56%"></div></div>
+  <div class="name">F1 · instalações elétricas</div><div class="track"><div class="bar" style="left:16%;width:64%"></div></div>
+  <div class="name">F1 · revestimentos</div><div class="track"><div class="bar" style="left:28%;width:22%"></div></div>
+  <div class="name">F1 · preliminares</div><div class="track"><div class="bar" style="left:46%;width:54%"></div></div>
+  <div class="axis"><span>0 s</span><span>25 s</span><span>50 s</span></div>
+</div>
+<div class="legend">
+  <span><i style="background:var(--accent);border-color:var(--accent)"></i>Partição por disciplina</span>
+  <span><i style="background:var(--model);border-color:var(--model)"></i>Equivalência por disciplina (Fase 1)</span>
+  <span><i style="background:var(--ok);border-color:var(--ok)"></i>Fase 2 (chamada única)</span>
+</div>
+</figure>
+
+<div class="callout warn"><p><b>Troca de velocidade por contexto.</b> No modo dividido, cada chamada só vê uma
+  disciplina, então equivalências entre disciplinas diferentes não são detectadas, e o consumo de tokens sobe cerca de 40%.
+  Por isso ele só é ativado em fases grandes (padrão: acima de 80 registros), onde uma chamada única levaria minutos e
+  poderia ser cortada pelo limite de tokens. Se isso acontecer, a fase é refeita automaticamente no modo dividido.</p></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="checkpoints">
+<h2>Checkpoints e retomada</h2>
+<p>Nada que já foi pago é perdido. Se a execução cair (rede, limite de taxa, processo encerrado), basta rodar
+  <b>o mesmo comando</b> de novo: só o que faltou volta ao modelo.</p>
+<div class="grid2">
+  <div class="panel">
+    <h4>Por chamada · <code>cache_llm/</code></h4>
+    <p>Cada resposta do modelo é gravada assim que chega, com escrita atômica (arquivo temporário + renomeação), então
+      nunca fica pela metade. A chave inclui modelo, prompt, effort e conteúdo enviado.</p>
+  </div>
+  <div class="panel">
+    <h4>Por fase · <code>checkpoints/</code></h4>
+    <p>O resultado completo da fase. Na próxima execução, a fase é pulada inteira, sem nem reprocessar as chamadas.</p>
+  </div>
+</div>
+<h3>O que acontece numa falha</h3>
+<ol>
+  <li>A chamada que falhou é registrada em <code>progresso.json</code>; as demais continuam até o fim e ficam salvas.</li>
+  <li>O programa termina com <b>código 2</b> e indica o que faltou.</li>
+  <li>Na nova execução, as chamadas concluídas vêm do checkpoint e só a que falhou vai ao modelo.</li>
+</ol>
+<h3>Quando o checkpoint deixa de valer</h3>
+<ul>
+  <li>Mudou o prompt, o modelo, o effort ou os registros de uma fase → só as chamadas afetadas são refeitas.</li>
+  <li><code>--refazer</code> ignora todos os checkpoints e chama o modelo de novo (os novos resultados são salvos).</li>
+  <li><code>cache = false</code> no <code>settings.toml</code> desliga o reaproveitamento.</li>
+</ul>
+<h3>Acompanhando a execução</h3>
+<p><code>progresso.json</code> é atualizado a cada evento:</p>
+<pre><code>{
+  "status": "executando",
+  "fases": {
+    "Fase 1": { "status": "executando", "chamadas_previstas": 8, "chamadas_concluidas": 5 },
+    "Fase 2": { "status": "concluida", "chamadas_previstas": 1, "chamadas_concluidas": 1, "duracao_s": 38.2 }
+  },
+  "chamadas_api": 6, "chamadas_cache": 0, "tokens_entrada": 6210, "tokens_saida": 12904,
+  "falhas": [], "decorrido_s": 31.4
+}</code></pre>
+
+<h3>Pasta de saída</h3>
+<div class="panel tree">
+saida/BASE_RESULTADO_MATCH_CONTEXTUAL_&lt;BASE&gt;/<br>
+├── BASE_RESULTADO_MATCH_CONTEXTUAL_&lt;BASE&gt;.xlsx <span class="d"> — entregável (7 abas)</span><br>
+├── BASE_RESULTADO_MATCH_CONTEXTUAL_&lt;BASE&gt;.html <span class="d"> — relatório para stakeholders</span><br>
+├── BASE_RESULTADO_MATCH_CONTEXTUAL_&lt;BASE&gt;.json <span class="d"> — análise completa (gera o Excel e o HTML)</span><br>
+├── progresso.json <span class="d"> — andamento da execução</span><br>
+├── checkpoints/ <span class="d"> — resultado de cada fase</span><br>
+└── cache_llm/ <span class="d"> — cada chamada ao modelo</span>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="garantias">
+<h2>Garantias de integridade</h2>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Regra</th><th>Como é garantida</th></tr></thead>
+  <tbody>
+    <tr><td>Nada de números inventados</td><td>O modelo responde só com ids; preços, quantidades e descrições vêm da base.</td></tr>
+    <tr><td>Sem dupla contagem</td><td>Um id citado em dois grupos fica só no primeiro (com alerta e pedido de análise da composição). Agregadores nunca entram em grupos.</td></tr>
+    <tr><td>Nenhum registro perdido</td><td>Registros não classificados viram grupos próprios; a aba Rastreabilidade lista todos os registros da base.</td></tr>
+    <tr><td>Fases segregadas</td><td>Cada fase é analisada isoladamente; ids de outra fase são descartados.</td></tr>
+    <tr><td>Ausente ≠ zero</td><td>Valor vazio fica vazio; fornecedor sem item aparece como <code>NÃO LOCALIZADO</code>, com os campos financeiros em branco.</td></tr>
+    <tr><td>Menor preço só quando é válido</td><td>Só em grupos <code>EQUIVALENTE</code> ou <code>EQUIVALENCIA_COMPOSTA</code>, por preço unitário (mesma unidade) ou por valor total da composição (completo em todos os fornecedores). Unidades diferentes bloqueiam a comparação.</td></tr>
+    <tr><td>Conciliação</td><td>Valor de cada categoria × soma dos filhos; total declarado × soma dos itens analisados. Diferenças aparecem no Resumo Executivo.</td></tr>
+    <tr><td>Dúvida vai para revisão</td><td>Score abaixo de 80, equivalência parcial ou incerta, conversão de unidade ou alerta → aba Validação Humana.</td></tr>
+  </tbody>
+</table>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="excel">
+<h2>O Excel gerado</h2>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Aba</th><th>Conteúdo</th></tr></thead>
+  <tbody>
+    <tr><td>Resumo Executivo</td><td>Totais por fornecedor e fase, contagens de equivalência, percentual comparável, divergências de escopo, oportunidades de negociação, conciliação e limitações.</td></tr>
+    <tr><td>Comparativo Fase N</td><td>Uma linha por grupo: identificação, bloco colorido por fornecedor (ids, descrições, unidade, quantidade, preços) e análise comparativa. Tem filtros, cabeçalho congelado e subtotal que respeita os filtros.</td></tr>
+    <tr><td>Itens Exclusivos</td><td>Itens presentes em um único fornecedor, com a hipótese para a ausência nos demais.</td></tr>
+    <tr><td>Divergências Técnicas</td><td>Diferenças de escopo, especificação, material, quantidade, unidade e composição, identificando se a origem é o modelo ou o cálculo.</td></tr>
+    <tr><td>Validação Humana</td><td>Grupos incertos e alertas de processamento, com as evidências e o motivo da revisão.</td></tr>
+    <tr><td>Rastreabilidade</td><td>Cada registro da base e o seu destino: agrupado (em qual grupo), excluído ou agregador, com a justificativa.</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Cores: <b style="color:var(--ok)">verde</b> = equivalência confirmada ou menor preço válido ·
+  <b style="color:var(--warn)">amarelo</b> = parcial ou incerta · <b style="color:var(--bad)">vermelho claro</b> = não localizado ·
+  <b class="muted">cinza</b> = não comparável. Os indicadores do resumo são fórmulas que apontam para as abas comparativas.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="uso">
+<h2>Como executar</h2>
+<h3>Instalação</h3>
+<pre><code>python -m venv .venv
+.venv/Scripts/pip install -r requirements.txt
+<span class="c"># chave da API em config/.secrets.toml:  anthropic_api_key = "..."</span></code></pre>
+
+<h3>Comandos</h3>
+<pre><code>python main.py                                        <span class="c"># usa [execucao] do settings ou o único arquivo em dados/</span>
+python main.py dados/propostas.xlsx                   <span class="c"># analisa esta base</span>
+python main.py dados/propostas.xlsx --aba Base --abrir
+python main.py dados/propostas.xlsx --modelo anthropic:claude-sonnet-5-5 --paralelo 4
+python main.py dados/propostas.xlsx --refazer         <span class="c"># ignora os checkpoints</span>
+python main.py --excel saida/BASE_RESULTADO_MATCH_CONTEXTUAL_PROPOSTAS/BASE_RESULTADO_MATCH_CONTEXTUAL_PROPOSTAS.json   <span class="c"># só regenera o Excel e o HTML</span>
+python main.py exemplos/base_ficticia.csv --simulado exemplos/respostas_simuladas.json  <span class="c"># sem API</span>
+python main.py --testar-conexao                       <span class="c"># 1 chamada mínima: valida chaves e modelo</span>
+python main.py --painel                               <span class="c"># painel web no navegador</span></code></pre>
+
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Opção</th><th>Descrição</th></tr></thead>
+  <tbody>
+    <tr><td><code>base</code></td><td>caminho da base (.xlsx, .xlsm ou .csv)</td></tr>
+    <tr><td><code>--aba</code></td><td>aba da planilha (padrão: a primeira)</td></tr>
+    <tr><td><code>--saida</code></td><td>pasta de saída (padrão: <code>saida/BASE_RESULTADO_MATCH_CONTEXTUAL_&lt;BASE&gt;</code>)</td></tr>
+    <tr><td><code>--modelo</code></td><td><code>provedor:modelo</code>: anthropic, openai, google ou iara</td></tr>
+    <tr><td><code>--paralelo N</code></td><td>máximo de chamadas simultâneas ao modelo</td></tr>
+    <tr><td><code>--refazer</code></td><td>ignora os checkpoints e chama o modelo de novo</td></tr>
+    <tr><td><code>--simulado JSON</code></td><td>usa respostas prontas em vez do modelo (testes, demonstração)</td></tr>
+    <tr><td><code>--excel JSON</code></td><td>só regenera o Excel e o HTML a partir do JSON de um resultado</td></tr>
+    <tr><td><code>--abrir</code></td><td>abre o Excel ao terminar (Windows)</td></tr>
+    <tr><td><code>--testar-conexao</code></td><td>faz 1 chamada mínima ao modelo configurado (Anthropic ou IARA) e sai</td></tr>
+    <tr><td><code>--painel</code> / <code>--porta N</code></td><td>sobe o painel web; com uma base, analisa e abre o resultado no painel</td></tr>
+    <tr><td><code>-v</code></td><td>log detalhado</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>Painel web</h3>
+<p><code>python main.py --painel</code> abre o painel em <code>http://127.0.0.1:8000</code>. Ele roda exatamente o mesmo fluxo
+  desta página e tem três abas:</p>
+<ul>
+  <li><b>Executar</b>: base (ou envio de uma nova), aba, provedor e modelo, effort e paralelismo. A execução é
+    acompanhada ao vivo: etapas, uma ficha por fase, a linha do tempo de cada chamada (fila, execução, checkpoint, falha),
+    tokens e log. <i>Interromper</i> mantém o que já foi concluído nos checkpoints.</li>
+  <li><b>Resultado</b>: indicadores, um cartão por fornecedor, gráficos de equivalência e cobertura, e tabelas
+    filtráveis de grupos, oportunidades, exclusivos, validação humana e alertas. Exporta o <b>relatório HTML</b> (um
+    arquivo único para os stakeholders), o Excel e o JSON.</li>
+  <li><b>Histórico</b>: todos os resultados em <code>saida/</code>, inclusive os gerados pelo terminal.</li>
+</ul>
+
+<h3>Dentro do Itaú (IARA GenAI)</h3>
+<p>Instale o <code>iara_genai_sdk</code> pelo Artifactory e preencha <code>iara_client_id</code> e
+  <code>iara_client_secret</code> em <code>config/.secrets.toml</code>. Com essas chaves presentes, a análise passa a
+  usar <code>[llm].modelo_iara</code> (padrão <code>iara:claude-opus-5-5</code>, via Bedrock) sozinha. O ambiente
+  (<code>dev</code>/<code>homol</code>/<code>prod</code>) e o catálogo de modelos ficam em
+  <code>[llm.provider_options.iara]</code>. Valide com <code>python main.py --testar-conexao</code>.</p>
+
+<h3>Códigos de saída</h3>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Código</th><th>Significado</th><th>O que fazer</th></tr></thead>
+  <tbody>
+    <tr><td><code>0</code></td><td>Concluído; Excel verificado</td><td>—</td></tr>
+    <tr><td><code>1</code></td><td>O Excel foi gerado, mas a verificação encontrou problema</td><td>ver a lista impressa no terminal</td></tr>
+    <tr><td><code>2</code></td><td>Execução incompleta: alguma chamada falhou</td><td>rodar o mesmo comando de novo, que retoma do checkpoint</td></tr>
+  </tbody>
+</table>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="config">
+<h2>Configuração</h2>
+<p>Arquivo <code>config/settings.toml</code>. Ajustes só desta máquina vão em <code>config/settings.local.toml</code>
+  (fora do git). O prompt fica em <code>config/prompt_sistema.md</code> e pode ser editado sem mexer no código.</p>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Chave</th><th>Padrão</th><th>Descrição</th></tr></thead>
+  <tbody>
+    <tr><td><code>execucao.base</code></td><td>""</td><td>base usada por <code>python main.py</code> sem argumentos</td></tr>
+    <tr><td><code>execucao.aba</code> / <code>saida</code> / <code>simulado</code></td><td>""</td><td>equivalentes às opções da linha de comando</td></tr>
+    <tr><td><code>execucao.abrir_excel</code></td><td>false</td><td>abre o Excel ao terminar</td></tr>
+    <tr><td><code>llm.modelo</code></td><td>anthropic:claude-opus-5-5</td><td>provedor e modelo</td></tr>
+    <tr><td><code>llm.effort</code></td><td>high</td><td><code>medium</code> responde mais rápido</td></tr>
+    <tr><td><code>llm.max_tokens</code></td><td>64000</td><td>limite de saída por chamada</td></tr>
+    <tr><td><code>llm.timeout_s</code> / <code>max_retries</code></td><td>900 / 4</td><td>limite de tempo e tentativas por chamada</td></tr>
+    <tr><td><code>llm.paralelizar_acima</code></td><td>80</td><td>acima deste número de registros, a fase é dividida por disciplina</td></tr>
+    <tr><td><code>llm.max_paralelo</code></td><td>6</td><td>chamadas simultâneas ao provedor</td></tr>
+    <tr><td><code>llm.max_registros_por_chamada</code></td><td>260</td><td>teto por chamada; disciplinas maiores são divididas em partes</td></tr>
+    <tr><td><code>llm.cache</code></td><td>true</td><td>reaproveita checkpoints</td></tr>
+    <tr><td><code>analise.score_minimo_sem_validacao</code></td><td>80</td><td>abaixo disso, o grupo vai para validação humana</td></tr>
+  </tbody>
+</table>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="entrada">
+<h2>Base de entrada</h2>
+<p>Uma planilha ou CSV com uma linha por item de proposta. São obrigatórias <code>fornecedor</code>, <code>fase</code> e
+  <code>descricao</code>; as demais são recomendadas. O cabeçalho pode estar em qualquer uma das 30 primeiras linhas.</p>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Coluna</th><th>Também aceita</th><th>Observação</th></tr></thead>
+  <tbody>
+    <tr><td><code>id</code></td><td>id_registro</td><td>identificador do registro; se faltar, usa o número da linha</td></tr>
+    <tr><td><code>fornecedor</code></td><td>empresa, proponente, licitante</td><td>obrigatória</td></tr>
+    <tr><td><code>fase</code></td><td>etapa</td><td>obrigatória; “1”, “fase 1” e “Fase 1” são a mesma fase</td></tr>
+    <tr><td><code>id_item</code></td><td>item, codigo_item</td><td>define a hierarquia (1 › 1.1 › 1.1.2)</td></tr>
+    <tr><td><code>descricao</code></td><td>servico, discriminacao</td><td>obrigatória</td></tr>
+    <tr><td><code>especificacoes_do_edital</code></td><td>especificacoes</td><td>enviada ao modelo como contexto técnico</td></tr>
+    <tr><td><code>unidade_medida</code></td><td>unidade, un, und</td><td>normalizada para comparar (m² = m2, vb = verba = gl)</td></tr>
+    <tr><td><code>qtd</code></td><td>quantidade, qtde</td><td rowspan="3">aceita <code>1.234,56</code>, <code>R$ 1.234,56</code> e <code>1234.56</code></td></tr>
+    <tr><td><code>valor_unitario</code></td><td>preco_unitario</td></tr>
+    <tr><td><code>valor_total</code></td><td>preco_total, total</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Colunas não reconhecidas são preservadas e enviadas ao modelo como contexto adicional.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="codigo">
+<h2>Estrutura do código</h2>
+<div class="panel tree">
+main.py <span class="d"> — ponto de entrada e linha de comando</span><br>
+config/<br>
+├── settings.toml <span class="d"> — execução, modelo, paralelismo, análise</span><br>
+├── prompt_sistema.md <span class="d"> — instruções do analista técnico</span><br>
+└── .secrets.toml <span class="d"> — chaves de API (fora do git)</span><br>
+lpu_unica/<br>
+├── loader.py <span class="d"> — leitura da base e hierarquia</span><br>
+├── llm.py <span class="d"> — chamadas ao modelo, paralelismo e checkpoints</span><br>
+├── schemas.py <span class="d"> — contratos: resposta do modelo e JSON final</span><br>
+├── consolidar.py <span class="d"> — consolidação, comparação, conciliação</span><br>
+├── excel.py <span class="d"> — geração do Excel do resultado</span><br>
+├── verificacao.py <span class="d"> — checagem do arquivo gerado</span><br>
+├── pipeline.py <span class="d"> — orquestração das etapas</span><br>
+└── providers/ <span class="d"> — Anthropic, OpenAI, Google, IARA</span><br>
+exemplos/ <span class="d"> — base fictícia e respostas simuladas</span><br>
+tests/ <span class="d"> — leitura, consolidação, Excel, paralelismo e retomada</span>
+</div>
+<p>Testes: <code>.venv/Scripts/python -m pytest -q</code>. Rodam sem chamar a API, usando respostas simuladas e um
+  provedor falso que mede a concorrência e simula falhas.</p>
+</section>
+
+<footer>LPU Única · Match Contextual · tempos medidos com a base fictícia de exemplo.</footer>
+</main>
+</div>
+</body>
+</html>
