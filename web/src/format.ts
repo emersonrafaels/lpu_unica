@@ -8,7 +8,7 @@ export const brl = (v: number | null | undefined) =>
   v == null ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 2 });
 
 /** Valor em reais abreviado (R$ 1,2 mi). */
-export const brlCurto = (v: number | null | undefined) => {
+export const brlShort = (v: number | null | undefined) => {
   if (v == null) return "—";
   const a = Math.abs(v);
   if (a >= 1e6) return `R$ ${num(v / 1e6, 2)} mi`;
@@ -20,11 +20,11 @@ export const brlCurto = (v: number | null | undefined) => {
 export const pct = (v: number | null | undefined, digits = 1) => (v == null ? "—" : `${fmt(digits).format(v * 100)}%`);
 
 /** Data e hora locais. */
-export const dataHora = (iso: string | null | undefined) =>
+export const dateTime = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—";
 
 /** Duração legível em segundos: "42 s", "3 min 07 s". */
-export function duracao(s: number | null | undefined): string {
+export function duration(s: number | null | undefined): string {
   if (s == null) return "—";
   if (s < 60) return `${num(s, s < 10 ? 1 : 0)} s`;
   const m = Math.floor(s / 60);
@@ -34,32 +34,32 @@ export function duracao(s: number | null | undefined): string {
 /** Tamanho de arquivo. */
 export const bytes = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${num(n / 1024, 0)} KB` : `${num(n / 1024 ** 2, 1)} MB`);
 
-type Tom = "bom" | "atencao" | "critico" | "neutro" | "info";
+type Tone = "good" | "warning" | "critical" | "neutral" | "info";
 
 /** Rótulo e tom (cor de status) de cada classificação da análise. */
-export const CLASSES: Record<string, { rotulo: string; tom: Tom }> = {
-  EQUIVALENTE: { rotulo: "Equivalente", tom: "bom" },
-  EQUIVALENCIA_COMPOSTA: { rotulo: "Equivalência composta", tom: "bom" },
-  PARCIALMENTE_EQUIVALENTE: { rotulo: "Parcialmente equivalente", tom: "atencao" },
-  POSSIVEL_EQUIVALENCIA: { rotulo: "Possível equivalência", tom: "atencao" },
-  NAO_EQUIVALENTE: { rotulo: "Não equivalente", tom: "neutro" },
-  PRESENTE_NOS_TRES: { rotulo: "Presente em todos", tom: "bom" },
-  PRESENTE_EM_DOIS: { rotulo: "Presente em dois", tom: "atencao" },
-  EXCLUSIVO_DE_UM: { rotulo: "Exclusivo de um", tom: "critico" },
-  COBERTURA_INDETERMINADA: { rotulo: "Cobertura indeterminada", tom: "atencao" },
-  COMPARAVEL_DIRETAMENTE: { rotulo: "Comparável diretamente", tom: "bom" },
-  COMPARAVEL_POR_COMPOSICAO: { rotulo: "Comparável por composição", tom: "bom" },
-  COMPARAVEL_APOS_CONVERSAO: { rotulo: "Comparável após conversão", tom: "atencao" },
-  COMPARAVEL_COM_RESSALVAS: { rotulo: "Comparável com ressalvas", tom: "atencao" },
-  NAO_COMPARAVEL: { rotulo: "Não comparável", tom: "neutro" },
-  PRECO_UNITARIO: { rotulo: "Preço unitário", tom: "info" },
-  VALOR_TOTAL: { rotulo: "Valor total", tom: "info" },
-  NAO_COMPARADO: { rotulo: "Não comparado", tom: "neutro" },
+export const CLASSES: Record<string, { label: string; tone: Tone }> = {
+  EQUIVALENTE: { label: "Equivalente", tone: "good" },
+  EQUIVALENCIA_COMPOSTA: { label: "Equivalência composta", tone: "good" },
+  PARCIALMENTE_EQUIVALENTE: { label: "Parcialmente equivalente", tone: "warning" },
+  POSSIVEL_EQUIVALENCIA: { label: "Possível equivalência", tone: "warning" },
+  NAO_EQUIVALENTE: { label: "Não equivalente", tone: "neutral" },
+  PRESENTE_NOS_TRES: { label: "Presente em todos", tone: "good" },
+  PRESENTE_EM_DOIS: { label: "Presente em dois", tone: "warning" },
+  EXCLUSIVO_DE_UM: { label: "Exclusivo de um", tone: "critical" },
+  COBERTURA_INDETERMINADA: { label: "Cobertura indeterminada", tone: "warning" },
+  COMPARAVEL_DIRETAMENTE: { label: "Comparável diretamente", tone: "good" },
+  COMPARAVEL_POR_COMPOSICAO: { label: "Comparável por composição", tone: "good" },
+  COMPARAVEL_APOS_CONVERSAO: { label: "Comparável após conversão", tone: "warning" },
+  COMPARAVEL_COM_RESSALVAS: { label: "Comparável com ressalvas", tone: "warning" },
+  NAO_COMPARAVEL: { label: "Não comparável", tone: "neutral" },
+  PRECO_UNITARIO: { label: "Preço unitário", tone: "info" },
+  VALOR_TOTAL: { label: "Valor total", tone: "info" },
+  NAO_COMPARADO: { label: "Não comparado", tone: "neutral" },
 };
 
-export const ORDEM_CLASSIFICACAO = ["EQUIVALENTE", "EQUIVALENCIA_COMPOSTA", "PARCIALMENTE_EQUIVALENTE", "POSSIVEL_EQUIVALENCIA", "NAO_EQUIVALENTE"];
-export const ORDEM_COBERTURA = ["PRESENTE_NOS_TRES", "PRESENTE_EM_DOIS", "COBERTURA_INDETERMINADA", "EXCLUSIVO_DE_UM"];
-export const ORDEM_COMPARABILIDADE = [
+export const EQUIVALENCE_ORDER = ["EQUIVALENTE", "EQUIVALENCIA_COMPOSTA", "PARCIALMENTE_EQUIVALENTE", "POSSIVEL_EQUIVALENCIA", "NAO_EQUIVALENTE"];
+export const COVERAGE_ORDER = ["PRESENTE_NOS_TRES", "PRESENTE_EM_DOIS", "COBERTURA_INDETERMINADA", "EXCLUSIVO_DE_UM"];
+export const COMPARABILITY_ORDER = [
   "COMPARAVEL_DIRETAMENTE",
   "COMPARAVEL_POR_COMPOSICAO",
   "COMPARAVEL_APOS_CONVERSAO",
@@ -68,16 +68,16 @@ export const ORDEM_COMPARABILIDADE = [
 ];
 
 /** Cor de cada tom (variáveis do tema). */
-export const COR_TOM: Record<Tom, string> = {
-  bom: "var(--good)",
-  atencao: "var(--warning)",
-  critico: "var(--critical)",
-  neutro: "var(--neutral)",
+export const TONE_COLOR: Record<Tone, string> = {
+  good: "var(--good)",
+  warning: "var(--warning)",
+  critical: "var(--critical)",
+  neutral: "var(--neutral)",
   info: "var(--accent)",
 };
 
 /** O que significa cada classificação (dicas das etiquetas, legendas e filtros). */
-export const DESCRICOES: Record<string, string> = {
+export const DESCRIPTIONS: Record<string, string> = {
   EQUIVALENTE: "Mesmo serviço nos fornecedores: escopo, especificação e unidade compatíveis. O preço é comparado diretamente.",
   EQUIVALENCIA_COMPOSTA:
     "O mesmo serviço aparece dividido em itens diferentes (1:N, N:1 ou N:N). Compara-se o valor total da composição de cada fornecedor.",
@@ -98,28 +98,28 @@ export const DESCRICOES: Record<string, string> = {
   NAO_COMPARADO: "O sistema não comparou preços neste grupo: falta equivalência confirmada, unidade compatível ou valor.",
 };
 
-export const rotulo = (cod: string) => CLASSES[cod]?.rotulo ?? cod;
-export const descricao = (cod: string) => DESCRICOES[cod] ?? "";
-export const corDe = (cod: string) => COR_TOM[CLASSES[cod]?.tom ?? "neutro"];
+export const label = (code: string) => CLASSES[code]?.label ?? code;
+export const description = (code: string) => DESCRIPTIONS[code] ?? "";
+export const colorOf = (code: string) => TONE_COLOR[CLASSES[code]?.tone ?? "neutral"];
 
 /** Cor categórica de cada fornecedor (na ordem da base). */
 const SERIES = ["var(--series-1)", "var(--series-2)", "var(--series-3)", "var(--series-4)", "var(--series-5)"];
-export const corFornecedor = (fornecedores: string[], nome: string) => SERIES[Math.max(0, fornecedores.indexOf(nome)) % SERIES.length];
+export const supplierColor = (suppliers: string[], name: string) => SERIES[Math.max(0, suppliers.indexOf(name)) % SERIES.length];
 
 /** Rótulo de etapa e de status de chamada. */
-export const STATUS_CHAMADA: Record<string, { rotulo: string; cor: string }> = {
-  na_fila: { rotulo: "Na fila", cor: "var(--surface-3)" },
-  executando: { rotulo: "Executando", cor: "var(--accent)" },
-  concluida: { rotulo: "Concluída", cor: "var(--good)" },
-  checkpoint: { rotulo: "Checkpoint", cor: "var(--neutral)" },
-  falhou: { rotulo: "Falhou", cor: "var(--critical)" },
-  interrompida: { rotulo: "Interrompida", cor: "var(--warning)" },
+export const CALL_STATUS: Record<string, { label: string; color: string }> = {
+  queued: { label: "Na fila", color: "var(--surface-3)" },
+  running: { label: "Executando", color: "var(--accent)" },
+  done: { label: "Concluída", color: "var(--good)" },
+  checkpoint: { label: "Checkpoint", color: "var(--neutral)" },
+  failed: { label: "Falhou", color: "var(--critical)" },
+  interrupted: { label: "Interrompida", color: "var(--warning)" },
 };
 
-export const STATUS_EXECUCAO: Record<string, { rotulo: string; tom: Tom }> = {
-  executando: { rotulo: "Em andamento", tom: "info" },
-  concluida: { rotulo: "Concluída", tom: "bom" },
-  incompleta: { rotulo: "Incompleta (retomável)", tom: "atencao" },
-  interrompida: { rotulo: "Interrompida (retomável)", tom: "atencao" },
-  falhou: { rotulo: "Falhou", tom: "critico" },
+export const RUN_STATUS: Record<string, { label: string; tone: Tone }> = {
+  running: { label: "Em andamento", tone: "info" },
+  done: { label: "Concluída", tone: "good" },
+  incomplete: { label: "Incompleta (retomável)", tone: "warning" },
+  interrupted: { label: "Interrompida (retomável)", tone: "warning" },
+  failed: { label: "Falhou", tone: "critical" },
 };

@@ -1,302 +1,304 @@
-/** Tipos das respostas da API do painel (comparador_inteligente/painel/app.py). */
+/** Tipos das respostas da API do painel (smart_budget_comparator/panel/app.py). */
 
-export interface Provedor {
-  nome: string;
-  rotulo: string;
-  credencial: boolean;
-  variaveis: string[];
-  modelos: string[];
+export interface ProviderInfo {
+  name: string;
+  label: string;
+  has_credential: boolean;
+  env_vars: string[];
+  models: string[];
+  /** modelos em grupos (recomendados primeiro; na IARA, depois por backend) */
+  groups: { label: string; models: string[] }[];
 }
 
-export interface PainelConfig {
-  versao: string;
-  modelo: string;
-  modelo_padrao: string;
-  modelo_iara: string;
-  iara_ativa: boolean;
+export interface PanelConfig {
+  version: string;
+  model: string;
+  default_model: string;
+  iara_model: string;
+  iara_active: boolean;
   effort: string;
-  max_paralelo: number;
-  paralelizar_acima: number;
-  max_registros_por_chamada: number;
-  score_minimo_sem_validacao: number;
-  ambiente_iara: string | null;
-  provedores: Provedor[];
+  max_parallel: number;
+  split_above: number;
+  max_records_per_call: number;
+  min_score_without_review: number;
+  iara_environment: string | null;
+  provider_list: ProviderInfo[];
 }
 
-export interface ArquivoBase {
-  nome: string;
-  caminho: string;
-  pasta: string;
-  tamanho: number;
-  modificado: string;
+export interface InputFile {
+  name: string;
+  path: string;
+  folder: string;
+  size: number;
+  modified: string;
 }
 
 /** Resumo de uma base (GET /api/bases/info) para avisar antes de executar. */
 export interface InfoBase {
-  colunas?: string[];
+  columns?: string[];
   extras?: string[];
-  registros?: number;
-  fornecedores?: string[];
-  fases?: string[];
-  tem_precos?: boolean;
-  fornecedor_pelo_arquivo?: boolean;
-  fase_unica?: boolean;
-  erro?: string;
+  records?: number;
+  suppliers?: string[];
+  phases?: string[];
+  has_prices?: boolean;
+  supplier_from_file?: boolean;
+  single_phase?: boolean;
+  error?: string;
 }
 
-export type StatusChamada = "na_fila" | "executando" | "concluida" | "checkpoint" | "falhou" | "interrompida";
+export type CallStatus = "queued" | "running" | "done" | "checkpoint" | "failed" | "interrupted";
 
-export interface Chamada {
-  fase: string;
-  tarefa: string;
-  rotulo: string;
-  etapa: "particao" | "equivalencia";
-  registros: number;
-  status: StatusChamada;
-  na_fila_s: number;
-  inicio_s?: number;
-  fim_s?: number;
-  tokens_entrada?: number;
-  tokens_saida?: number;
-  modelo?: string;
-  erro?: string;
+export interface Call {
+  phase: string;
+  task: string;
+  label: string;
+  stage: "partition" | "equivalence";
+  records: number;
+  status: CallStatus;
+  queued_s: number;
+  start_s?: number;
+  end_s?: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  model?: string;
+  error?: string;
 }
 
-export interface FaseProgresso {
+export interface PhaseProgress {
   status: string;
-  etapa?: string;
-  modo?: string;
-  chamadas_previstas: number;
-  chamadas_concluidas: number;
-  registros?: number;
-  registros_base?: number;
-  agregadores?: number;
-  disciplinas?: number;
-  duracao_s?: number;
-  observacao?: string;
+  stage?: string;
+  mode?: string;
+  expected_calls: number;
+  done_calls: number;
+  records?: number;
+  input_records?: number;
+  aggregators?: number;
+  disciplines?: number;
+  duration_s?: number;
+  note?: string;
 }
 
-export interface Progresso {
-  inicio: string;
+export interface Progress {
+  start: string;
   status: string;
-  etapa: string;
+  stage: string;
   base?: string;
-  modelo?: string;
-  registros?: number;
-  fornecedores?: string[];
-  lista_fases?: string[];
-  fases: Record<string, FaseProgresso>;
-  tokens_entrada: number;
-  tokens_saida: number;
-  chamadas_api: number;
-  chamadas_cache: number;
-  falhas: string[];
-  chamadas: Chamada[];
-  decorrido_s: number;
-  duracao_s?: number;
+  model?: string;
+  records?: number;
+  suppliers?: string[];
+  phase_list?: string[];
+  phases: Record<string, PhaseProgress>;
+  input_tokens: number;
+  output_tokens: number;
+  api_calls: number;
+  cache_calls: number;
+  failures: string[];
+  calls: Call[];
+  elapsed_s: number;
+  duration_s?: number;
 }
 
-export type StatusExecucao = "executando" | "concluida" | "incompleta" | "interrompida" | "falhou";
+export type RunStatus = "running" | "done" | "incomplete" | "interrupted" | "failed";
 
-export interface Execucao {
+export interface Run {
   id: string;
-  status: StatusExecucao;
-  erro: string | null;
+  status: RunStatus;
+  error: string | null;
   base: string;
   bases: string[];
-  resultado_id: string;
-  iniciado_em: string;
-  decorrido_s: number;
-  interrompendo: boolean;
-  parametros: { modelo: string; effort: string; max_paralelo: number; paralelizar_acima: number; refazer: boolean; aba: string | null; base: string };
-  progresso: Progresso;
-  logs: { hora: string; nivel: string; msg: string }[];
+  result_id: string;
+  started_at: string;
+  elapsed_s: number;
+  stopping: boolean;
+  params: { model: string; effort: string; max_parallel: number; split_above: number; redo: boolean; sheet: string | null; base: string };
+  progress: Progress;
+  logs: { time: string; level: string; msg: string }[];
 }
 
-export interface ResultadoResumoLista {
+export interface ResultListItem {
   id: string;
   /** BASE_RESULTADO_MATCH_CONTEXTUAL_<BASE> */
-  nome: string;
-  possui_precos: boolean;
-  arquivos_origem: string[];
+  name: string;
+  has_prices: boolean;
+  source_files: string[];
   base: string;
-  gerado_em: string;
-  modelo: string;
-  fornecedores: string[];
-  fases: string[];
-  grupos: number;
-  validacao_humana: number;
-  duracao_s: number | null;
-  chamadas_api: number | null;
-  chamadas_cache: number | null;
-  tokens_entrada: number | null;
-  tokens_saida: number | null;
+  generated_at: string;
+  model: string;
+  suppliers: string[];
+  phases: string[];
+  groups: number;
+  human_review: number;
+  duration_s: number | null;
+  api_calls: number | null;
+  cache_calls: number | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
 }
 
-export interface FornecedorFase {
-  fornecedor: string;
-  tem_precos: boolean;
-  valor_analisado: number;
-  total_declarado: number | null;
-  diferenca_declarado: number | null;
-  registros_base: number;
-  registros_agrupados: number;
-  registros_excluidos: number;
-  valor_excluidos_com_valor: number;
-  grupos_presente: number;
-  exclusivos: number;
-  valor_comparavel: number;
-  pct_comparavel: number | null;
-  vezes_menor_preco: number;
-  excedente_sobre_menor_preco: number;
+export interface SupplierPhase {
+  supplier: string;
+  has_prices: boolean;
+  analyzed_value: number;
+  declared_total: number | null;
+  declared_diff: number | null;
+  input_records: number;
+  grouped_records: number;
+  excluded_records: number;
+  excluded_value: number;
+  groups_present: number;
+  exclusives: number;
+  comparable_value: number;
+  comparable_pct: number | null;
+  lowest_price_count: number;
+  excess_over_lowest: number;
 }
 
-export interface ResumoFase {
-  fase: string;
-  grupos: number;
-  grupos_comparados: number;
-  validacao_humana: number;
-  score_medio: number | null;
-  por_classificacao: Record<string, number>;
-  por_cobertura: Record<string, number>;
-  por_comparabilidade: Record<string, number>;
-  por_disciplina: Record<string, number>;
-  alertas: number;
-  fornecedores: FornecedorFase[];
+export interface PhaseSummary {
+  phase: string;
+  groups: number;
+  compared_groups: number;
+  human_review: number;
+  avg_score: number | null;
+  per_equivalence: Record<string, number>;
+  per_coverage: Record<string, number>;
+  per_comparability: Record<string, number>;
+  per_discipline: Record<string, number>;
+  alerts: number;
+  suppliers: SupplierPhase[];
 }
 
-export interface Oportunidade {
-  fase: string;
-  id_grupo: string;
-  descricao: string;
-  fornecedor: string;
+export interface Opportunity {
+  phase: string;
+  group_id: string;
+  description: string;
+  supplier: string;
   base: string;
-  preco_fornecedor: number;
-  menor_preco: number;
-  fornecedor_menor_preco: string;
-  excedente: number;
-  diferenca_percentual: number | null;
+  supplier_price: number;
+  lowest_price: number;
+  lowest_price_supplier: string;
+  excess: number;
+  diff_pct: number | null;
 }
 
-export interface Exclusivo {
-  fase: string;
-  fornecedor: string;
-  id_registro: string;
-  id_item: string;
-  descricao: string;
-  categoria: string;
-  qtd: number | null;
-  unidade: string;
-  valor_total: number | null;
-  id_grupo: string;
-  cobertura: string;
-  justificativa: string;
+export interface Exclusive {
+  phase: string;
+  supplier: string;
+  record_id: string;
+  item_id: string;
+  description: string;
+  category: string;
+  qty: number | null;
+  unit: string;
+  total_price: number | null;
+  group_id: string;
+  coverage: string;
+  rationale: string;
   score: number;
 }
 
-export interface Alerta {
-  fase: string;
-  fornecedor: string | null;
-  tipo: string;
-  descricao: string;
-  ids_registros: string[];
+export interface Alert {
+  phase: string;
+  supplier: string | null;
+  kind: string;
+  description: string;
+  record_ids: string[];
 }
 
-export interface Resumo {
-  nome: string;
-  possui_precos: boolean;
-  arquivos_origem: string[];
+export interface Summary {
+  name: string;
+  has_prices: boolean;
+  source_files: string[];
   base: string;
-  modelo: string;
-  gerado_em: string;
-  fornecedores: string[];
-  fases: string[];
-  geral: {
-    registros: number;
-    registros_agrupados: number;
-    grupos: number;
-    grupos_comparados: number;
-    equivalentes: number;
-    presentes_em_todos: number;
-    exclusivos: number;
-    validacao_humana: number;
-    alertas: number;
-    score_medio: number | null;
-    excedente_total: number;
+  model: string;
+  generated_at: string;
+  suppliers: string[];
+  phases: string[];
+  overall: {
+    records: number;
+    grouped_records: number;
+    groups: number;
+    compared_groups: number;
+    equivalent: number;
+    present_in_all: number;
+    exclusives: number;
+    human_review: number;
+    alerts: number;
+    avg_score: number | null;
+    total_excess: number;
   };
-  por_fase: ResumoFase[];
-  oportunidades: Oportunidade[];
-  maiores_divergencias: {
-    fase: string;
-    id_grupo: string;
-    descricao: string;
+  per_phase: PhaseSummary[];
+  opportunities: Opportunity[];
+  largest_differences: {
+    phase: string;
+    group_id: string;
+    description: string;
     base: string;
-    diferenca_percentual: number | null;
-    menor_preco: number | null;
-    fornecedor_menor_preco: string | null;
-    classificacao: string;
+    diff_pct: number | null;
+    lowest_price: number | null;
+    lowest_price_supplier: string | null;
+    classification: string;
   }[];
-  exclusivos: Exclusivo[];
-  validacao_humana: { fase: string; id_grupo: string; descricao: string; classificacao: string; comparabilidade: string; score: number; motivos: string[] }[];
-  alertas: Alerta[];
-  divergencias_escopo_modelo: Record<string, string[]>;
-  limitacoes: string[];
+  exclusives: Exclusive[];
+  human_review: { phase: string; group_id: string; description: string; classification: string; comparability: string; score: number; reasons: string[] }[];
+  alerts: Alert[];
+  model_scope_divergences: Record<string, string[]>;
+  limitations: string[];
 }
 
-export interface FornecedorNoGrupo {
-  nome_fornecedor: string;
-  status_cobertura: "PRESENTE" | "NAO_LOCALIZADO";
-  ids_registros_originais: string[];
-  ids_itens_originais: string[];
-  descricoes_originais: string[];
-  especificacoes_originais: (string | null)[];
-  unidades_medida: (string | null)[];
-  quantidades: (number | null)[];
-  valores_unitarios: (number | null)[];
-  valores_totais: (number | null)[];
-  valor_total_composicao: number | null;
-  valor_total_incompleto: boolean;
-  observacoes_tecnicas: string;
+export interface SupplierInGroup {
+  supplier_name: string;
+  coverage_status: "PRESENTE" | "NAO_LOCALIZADO";
+  original_record_ids: string[];
+  original_item_ids: string[];
+  original_descriptions: string[];
+  original_specifications: (string | null)[];
+  units: (string | null)[];
+  quantities: (number | null)[];
+  unit_prices: (number | null)[];
+  total_prices: (number | null)[];
+  composition_total: number | null;
+  composition_incomplete: boolean;
+  technical_notes: string;
 }
 
-export interface Grupo {
-  id_grupo_comparacao: string;
-  fase: string;
-  disciplina: string;
-  categoria: string;
-  subcategoria: string;
-  natureza: string;
-  descricao_padronizada: string;
-  classificacao_equivalencia: string;
-  classificacao_cobertura: string;
-  tipo_relacionamento: string;
-  comparabilidade_financeira: string;
-  score_confianca: number;
-  justificativa_tecnica: string;
-  divergencias_identificadas: { tipo: string; descricao: string; origem: string }[];
-  requer_validacao_humana: boolean;
-  motivos_validacao_humana: string[];
-  hipotese_ausencia: string;
-  justificativa_ausencia: string;
-  base_comparacao: "PRECO_UNITARIO" | "VALOR_TOTAL" | "NAO_COMPARADO";
-  menor_preco_comparavel: number | null;
-  fornecedor_menor_preco: string | null;
-  diferenca_percentual_maior_menor: number | null;
-  fornecedores: FornecedorNoGrupo[];
+export interface Group {
+  comparison_group_id: string;
+  phase: string;
+  discipline: string;
+  category: string;
+  subcategory: string;
+  nature: string;
+  standard_description: string;
+  equivalence_class: string;
+  coverage_class: string;
+  relationship_type: string;
+  financial_comparability: string;
+  confidence_score: number;
+  technical_rationale: string;
+  divergences: { kind: string; description: string; origin: string }[];
+  needs_human_review: boolean;
+  human_review_reasons: string[];
+  absence_hypothesis: string;
+  absence_rationale: string;
+  comparison_basis: "PRECO_UNITARIO" | "VALOR_TOTAL" | "NAO_COMPARADO";
+  lowest_comparable_price: number | null;
+  lowest_price_supplier: string | null;
+  max_min_diff_pct: number | null;
+  suppliers: SupplierInGroup[];
 }
 
-export interface ResultadoCompleto {
+export interface FullResult {
   id: string;
-  nome: string;
-  resumo: Resumo;
-  grupos: Grupo[];
-  execucao: {
-    duracao_s: number | null;
-    chamadas_api: number | null;
-    chamadas_cache: number | null;
-    tokens_entrada: number | null;
-    tokens_saida: number | null;
-    chamadas: Chamada[] | null;
-    lista_fases: string[] | null;
+  name: string;
+  summary: Summary;
+  groups: Group[];
+  run: {
+    duration_s: number | null;
+    api_calls: number | null;
+    cache_calls: number | null;
+    input_tokens: number | null;
+    output_tokens: number | null;
+    calls: Call[] | null;
+    phase_list: string[] | null;
   };
 }

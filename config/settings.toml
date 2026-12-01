@@ -2,38 +2,41 @@
 # Ajustes só desta máquina: config/settings.local.toml (fora do git), lido depois deste arquivo.
 # Segredos (anthropic_api_key...) ficam em config/.secrets.toml.
 
-[execucao]
+[run]
 # Usado por `python main.py` sem argumentos. Argumentos na linha de comando têm prioridade.
-base = ""                  # base (.xlsx/.xlsm/.csv), pasta ou lista ["dados/a.xlsx", "dados/b.csv"]; vazio = único arquivo em dados/
-nome = ""                  # nome do resultado (BASE_RESULTADO_MATCH_CONTEXTUAL_<NOME>); vazio = nome da base ou prefixo comum das bases
-aba = ""                   # aba da planilha; vazio = primeira
-saida = ""                 # pasta de saída; vazio = saida/<nome da base>
-simulado = ""              # JSON de respostas simuladas (roda sem chamar o modelo); vazio = usa o modelo
-abrir_excel = false        # abre o Excel do resultado ao terminar (Windows)
+base = ""                  # base (.xlsx/.xlsm/.csv), pasta ou lista ["data/a.xlsx", "data/b.csv"]; vazio = único arquivo em data/
+name = ""                  # nome do resultado (BASE_RESULTADO_MATCH_CONTEXTUAL_<NOME>); vazio = nome da base ou prefixo comum das bases
+sheet = ""                   # aba da planilha; vazio = primeira
+output = ""                 # pasta de saída; vazio = output/<nome da base>
+simulated = ""              # JSON de respostas simuladas (roda sem chamar o modelo); vazio = usa o modelo
+open_excel = false        # abre o Excel do resultado ao terminar (Windows)
 
 [llm]
-# "provedor:modelo" — anthropic, openai, google ou iara (ver comparador_inteligente/providers)
-modelo = "anthropic:claude-opus-5-5"
+# "provedor:modelo" — anthropic, openai, google ou iara (ver smart_budget_comparator/providers)
+model = "anthropic:claude-opus-5-5"
 # Dentro do Itaú: com as chaves da IARA em config/.secrets.toml (iara_client_id + iara_client_secret), a execução usa
 # este modelo sozinha, mesmo que a chave da Anthropic continue no arquivo. "iara:claude-opus-5-5" vai pelo bedrock.
-# Vazio = nunca troca. --modelo (ou a variável LPU_MODELO) tem prioridade sobre os dois.
-modelo_iara = "iara:claude-opus-5-5"
+# Vazio = nunca troca. --model (ou a variável COMPARATOR_MODEL) tem prioridade sobre os dois.
+iara_model = "iara:claude-opus-5-5"
 effort = "high"            # "medium" responde mais rápido; vazio = padrão do modelo; low | medium | high | xhigh | max
+# Na IARA o padrão é vazio: ela traduz o effort em "thinking.type.enabled", que os modelos Claude mais novos (Bedrock)
+# recusam com erro 400. Se o modelo aceitar, use low | medium | high.
+iara_effort = ""
 max_tokens = 64000         # a resposta só referencia ids de registros, então cabe ~300 grupos por chamada
 timeout_s = 900
 max_retries = 4
-# Velocidade: fases rodam em paralelo; fases com mais de `paralelizar_acima` registros são divididas por disciplina
+# Velocidade: fases rodam em paralelo; fases com mais de `split_above` registros são divididas por disciplina
 # (1 chamada curta de classificação + 1 chamada por disciplina, todas em paralelo). Abaixo disso, 1 chamada por fase.
 # Valor menor = mais rápido, mas equivalências entre disciplinas diferentes deixam de ser vistas na mesma chamada.
-paralelizar_acima = 80
-max_paralelo = 6           # máximo de chamadas simultâneas ao provedor (respeite o limite de taxa da sua conta)
-max_registros_por_chamada = 260   # teto de registros por chamada de equivalência (disciplinas maiores são divididas)
-cache = true               # checkpoints: reutiliza chamadas (cache_llm/) e fases (checkpoints/) já concluídas; --refazer ignora
+split_above = 80
+max_parallel = 6           # máximo de chamadas simultâneas ao provedor (respeite o limite de taxa da sua conta)
+max_records_per_call = 260   # teto de registros por chamada de equivalência (disciplinas maiores são divididas)
+cache = true               # checkpoints: reutiliza chamadas (cache_llm/) e fases (checkpoints/) já concluídas; --redo ignora
 
-[analise]
-score_minimo_sem_validacao = 80   # abaixo disso o grupo vai para a aba Validação Humana
-top_oportunidades = 15
-top_divergencias = 10
+[analysis]
+min_score_without_review = 80   # abaixo disso o grupo vai para a aba Validação Humana
+top_opportunities = 15
+top_divergences = 10
 
 [llm.provider_options.iara]
 # IARA GenAI (plataforma de LLM do Itaú; usada só quando o modelo é "iara:..."). Credenciais em config/.secrets.toml.

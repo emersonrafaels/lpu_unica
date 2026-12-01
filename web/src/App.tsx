@@ -2,22 +2,22 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import itauLogo from "./assets/itau.png";
 import { ErrorBoundary, Loading, Notice } from "./components/ui";
-import { PainelContext, type PainelState, type TabId } from "./context";
-import { Executar } from "./pages/Executar";
-import { Historico } from "./pages/Historico";
-import { Resultado } from "./pages/Resultado";
-import type { PainelConfig } from "./types";
+import { PanelContext, type PanelState, type TabId } from "./context";
+import { RunPage } from "./pages/RunPage";
+import { HistoryPage } from "./pages/HistoryPage";
+import { ResultPage } from "./pages/ResultPage";
+import type { PanelConfig } from "./types";
 
 const TABS: { id: TabId; label: string }[] = [
-  { id: "resultado", label: "Resultado" },
-  { id: "executar", label: "Executar" },
-  { id: "historico", label: "Histórico" },
+  { id: "result", label: "Resultado" },
+  { id: "run", label: "Executar" },
+  { id: "history", label: "Histórico" },
 ];
 
 /** Rota no hash: `#/<aba>?id=<resultado>`. */
-const lerHash = () => {
+const readHash = () => {
   const [path, query = ""] = window.location.hash.replace(/^#\/?/, "").split("?");
-  const tab = TABS.some((t) => t.id === path) ? (path as TabId) : ("resultado" as TabId);
+  const tab = TABS.some((t) => t.id === path) ? (path as TabId) : ("result" as TabId);
   return { tab, id: new URLSearchParams(query).get("id") };
 };
 
@@ -26,7 +26,7 @@ type Theme = "auto" | "light" | "dark";
 function useTheme() {
   const [theme, setTheme] = useState<Theme>(() => {
     try {
-      return (localStorage.getItem("comparador-theme") as Theme) || "auto";
+      return (localStorage.getItem("comparator-theme") as Theme) || "auto";
     } catch {
       return "auto";
     }
@@ -36,7 +36,7 @@ function useTheme() {
     if (theme === "auto") root.removeAttribute("data-theme");
     else root.setAttribute("data-theme", theme);
     try {
-      localStorage.setItem("comparador-theme", theme);
+      localStorage.setItem("comparator-theme", theme);
     } catch {
       /* armazenamento indisponível */
     }
@@ -46,19 +46,19 @@ function useTheme() {
 
 /** Raiz do painel: carrega a configuração e alterna as abas. */
 export function App() {
-  const inicial = lerHash();
-  const [tab, setTab] = useState<TabId>(inicial.tab);
-  const [resultadoId, setResultadoId] = useState<string | null>(inicial.id);
-  const [config, setConfig] = useState<PainelConfig | null>(null);
-  const [erro, setErro] = useState<string | null>(null);
+  const initial = readHash();
+  const [tab, setTab] = useState<TabId>(initial.tab);
+  const [resultId, setResultId] = useState<string | null>(initial.id);
+  const [config, setConfig] = useState<PanelConfig | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [theme, setTheme] = useTheme();
 
   useEffect(() => {
-    api.config().then(setConfig).catch((e) => setErro(e instanceof Error ? e.message : String(e)));
+    api.config().then(setConfig).catch((e) => setError(e instanceof Error ? e.message : String(e)));
     const onHash = () => {
-      const h = lerHash();
+      const h = readHash();
       setTab(h.tab);
-      if (h.id) setResultadoId(h.id);
+      if (h.id) setResultId(h.id);
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
@@ -69,19 +69,19 @@ export function App() {
     setTab(id);
   }, []);
 
-  const value = useMemo<PainelState | null>(
+  const value = useMemo<PanelState | null>(
     () =>
       config && {
         config,
         goTo,
-        resultadoId,
-        abrirResultado: (id: string) => {
-          setResultadoId(id);
+        resultId,
+        openResult: (id: string) => {
+          setResultId(id);
           window.location.hash = `/resultado?id=${encodeURIComponent(id)}`;
-          setTab("resultado");
+          setTab("result");
         },
       },
-    [config, goTo, resultadoId],
+    [config, goTo, resultId],
   );
 
   return (
@@ -94,17 +94,17 @@ export function App() {
             <div>
               <h1>Comparador Inteligente de Orçamentos</h1>
               <small>
-                Match Contextual · comparativo de propostas{config && <> · v{config.versao}</>}
+                Match Contextual · comparativo de propostas{config && <> · v{config.version}</>}
               </small>
             </div>
           </div>
           <div className="header-meta">
             {config && (
-              <span className={`status-tag ${config.iara_ativa ? "tom-info" : "tom-neutro"}`} title="Modelo padrão das execuções">
-                {config.modelo}
+              <span className={`status-tag ${config.iara_active ? "tone-info" : "tone-neutral"}`} title="Modelo padrão das execuções">
+                {config.model}
               </span>
             )}
-            <a className="btn btn-sm" href="/guia" target="_blank" rel="noreferrer" title="Documentação do produto e do fluxo de execução">
+            <a className="btn btn-sm" href="/guide" target="_blank" rel="noreferrer" title="Documentação do produto e do fluxo de execução">
               📘 Guia
             </a>
             <select
@@ -134,20 +134,20 @@ export function App() {
       </header>
 
       <main>
-        {erro && (
+        {error && (
           <Notice kind="error">
-            Não foi possível falar com a API: {erro}. Ela está rodando? <code>python main.py --painel</code>
+            Não foi possível falar com a API: {error}. Ela está rodando? <code>python main.py --panel</code>
           </Notice>
         )}
-        {!erro && !value && <Loading what="painel" />}
+        {!error && !value && <Loading what="painel" />}
         {value && (
-          <PainelContext.Provider value={value}>
+          <PanelContext.Provider value={value}>
             <ErrorBoundary resetKey={tab}>
-              {tab === "resultado" && <Resultado />}
-              {tab === "executar" && <Executar />}
-              {tab === "historico" && <Historico />}
+              {tab === "result" && <ResultPage />}
+              {tab === "run" && <RunPage />}
+              {tab === "history" && <HistoryPage />}
             </ErrorBoundary>
-          </PainelContext.Provider>
+          </PanelContext.Provider>
         )}
       </main>
     </>

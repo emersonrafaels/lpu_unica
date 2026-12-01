@@ -1,10 +1,10 @@
 # Opcional: ajustes para rodar dentro do Itaú. Só as chaves da IARA em config/.secrets.toml já bastam
-# (o modelo troca sozinho para [llm].modelo_iara). Use este arquivo para trocar o modelo, o ambiente ou os limites:
+# (o modelo troca sozinho para [llm].iara_model). Use este arquivo para trocar o modelo, o ambiente ou os limites:
 # copie para config/settings.local.toml (fora do git).
 
 [llm]
-modelo = "iara:claude-opus-5-5"   # outros: "iara:claude-sonnet-5", "iara:gpt-5.5", "iara:bedrock/<modelo>"
-max_paralelo = 4                   # chamadas simultâneas; reduza se a IARA devolver limite de taxa (429)
+model = "iara:claude-opus-5-5"   # outros: "iara:claude-sonnet-5", "iara:gpt-5.5", "iara:bedrock/<modelo>"
+max_parallel = 4                   # chamadas simultâneas; reduza se a IARA devolver limite de taxa (429)
 
 [llm.provider_options.iara]
 environment = "dev"                # dev | homol | prod

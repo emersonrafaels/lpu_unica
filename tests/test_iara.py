@@ -10,112 +10,135 @@ from pathlib import Path
 
 import pytest
 
-from comparador_inteligente import providers
-from comparador_inteligente.config import carregar_config, escolher_modelo
-from comparador_inteligente.llm import testar_conexao as _testar_conexao
-from comparador_inteligente.pipeline import analisar
-from comparador_inteligente.verificacao import verificar_xlsx
+from smart_budget_comparator import providers
+from smart_budget_comparator.config import load_config, choose_model
+from smart_budget_comparator.llm import test_connection as _test_connection
+from smart_budget_comparator.pipeline import analyze
+from smart_budget_comparator.verification import verify_xlsx
 
-BASE = Path(__file__).resolve().parent.parent / "exemplos" / "base_ficticia.csv"
-VARS = ("IARA_CLIENT_ID", "IARA_CLIENT_SECRET", "IARA_ACCESS_TOKEN", "LPU_MODELO")
+BASE = Path(__file__).resolve().parent.parent / "data" / "base_ficticia.csv"
+VARS = ("IARA_CLIENT_ID", "IARA_CLIENT_SECRET", "IARA_ACCESS_TOKEN", "COMPARATOR_MODEL")
 
 
-def _texto(messages: list[dict]) -> str:
-    partes = []
+def _text(messages: list[dict]) -> str:
+    parts = []
     for m in messages:
         c = m.get("content")
-        partes += [c] if isinstance(c, str) else [p.get("text", "") for p in c or [] if isinstance(p, dict)]
-    return "\n".join(partes)
+        parts += [c] if isinstance(c, str) else [p.get("text", "") for p in c or [] if isinstance(p, dict)]
+    return "\n".join(parts)
 
 
-def _resposta(conteudo: str, finish: str = "stop"):
+def _response(content: str, finish: str = "stop"):
     ns = types.SimpleNamespace
-    return ns(id="r1", model="claude-opus-5-5", choices=[ns(message=ns(content=conteudo, refusal=None, tool_calls=None), finish_reason=finish)],
+    return ns(id="r1", model="claude-opus-5-5", choices=[ns(message=ns(content=content, refusal=None, tool_calls=None), finish_reason=finish)],
               usage=ns(prompt_tokens=100, completion_tokens=50, prompt_tokens_details=None))
 
 
-class SdkFalso:
+class FakeSdk:
     """Imita `iaragenai.IaraGenAI`: guarda os argumentos do cliente e das chamadas; responde no formato Chat Completions."""
 
-    clientes: list[dict] = []
-    chamadas: list[dict] = []
-    recusar_reasoning = False
+    clients: list[dict] = []
+    calls: list[dict] = []
+    reject_reasoning = False
+    reject_message = "Error code: 400 - Unsupported parameter: 'reasoning_effort'"
     lock = threading.Lock()
 
     def __init__(self, **kw):
         with self.lock:
-            SdkFalso.clientes.append(kw)
+            FakeSdk.clients.append(kw)
         self.chat = types.SimpleNamespace(completions=types.SimpleNamespace(create=self._create))
 
     def _create(self, **kw):
         with self.lock:
-            SdkFalso.chamadas.append(kw)
-        if SdkFalso.recusar_reasoning and "reasoning_effort" in kw:
-            raise RuntimeError("Error code: 400 - Unsupported parameter: 'reasoning_effort'")
-        regs = [json.loads(linha) for linha in _texto(kw["messages"]).splitlines() if linha.startswith("{")]
-        if kw["response_format"]["json_schema"]["name"] == "ParticaoDisciplinasLLM":
-            return _resposta(json.dumps({"registros": [{"id_registro": r["id"], "disciplina": "Geral"} for r in regs]}))
-        grupos = [{"id_grupo": f"G{i:03d}", "disciplina": "Geral", "categoria": "x", "subcategoria": "", "natureza": "SERVICO",
-                   "descricao_padronizada": r["descricao"], "ids_registros": [r["id"]], "classificacao_equivalencia": "NAO_EQUIVALENTE",
-                   "tipo_relacionamento": "1:0", "comparabilidade_financeira": "NAO_COMPARAVEL", "score_confianca": 50,
-                   "justificativa_tecnica": "teste", "divergencias_identificadas": [], "cobertura_indeterminada": False,
-                   "hipotese_ausencia": "INDETERMINADO", "justificativa_ausencia": "", "requer_validacao_humana": False,
-                   "motivo_validacao_humana": "", "observacoes_por_fornecedor": []} for i, r in enumerate(regs)]
+            FakeSdk.calls.append(kw)
+        if FakeSdk.reject_reasoning and "reasoning_effort" in kw:
+            raise RuntimeError(FakeSdk.reject_message)
+        regs = [json.loads(row) for row in _text(kw["messages"]).splitlines() if row.startswith("{")]
+        if kw["response_format"]["json_schema"]["name"] == "DisciplinePartitionLLM":
+            return _response(json.dumps({"records": [{"record_id": r["id"], "discipline": "Geral"} for r in regs]}))
+        groups = [{"group_id": f"G{i:03d}", "discipline": "Geral", "category": "x", "subcategory": "", "nature": "SERVICO",
+                   "standard_description": r["description"], "record_ids": [r["id"]], "equivalence_class": "NAO_EQUIVALENTE",
+                   "relationship_type": "1:0", "financial_comparability": "NAO_COMPARAVEL", "confidence_score": 50,
+                   "technical_rationale": "test", "divergences": [], "coverage_undetermined": False,
+                   "absence_hypothesis": "INDETERMINADO", "absence_rationale": "", "needs_human_review": False,
+                   "human_review_reason": "", "supplier_notes": []} for i, r in enumerate(regs)]
         # Claude via bedrock costuma devolver o JSON cercado de ```json: o provedor precisa aceitar
-        return _resposta("```json\n" + json.dumps({"grupos": grupos, "registros_excluidos": [], "principais_divergencias_escopo": []}) + "\n```")
+        return _response("```json\n" + json.dumps({"groups": groups, "excluded_records": [], "main_scope_divergences": []}) + "\n```")
 
 
 @pytest.fixture
 def iara(monkeypatch):
-    SdkFalso.clientes, SdkFalso.chamadas, SdkFalso.recusar_reasoning = [], [], False
-    monkeypatch.setitem(sys.modules, "iaragenai", types.SimpleNamespace(IaraGenAI=SdkFalso))
+    FakeSdk.clients, FakeSdk.calls, FakeSdk.reject_reasoning = [], [], False
+    FakeSdk.reject_message = "Error code: 400 - Unsupported parameter: 'reasoning_effort'"
+    monkeypatch.setitem(sys.modules, "iaragenai", types.SimpleNamespace(IaraGenAI=FakeSdk))
     for v in VARS:
         monkeypatch.delenv(v, raising=False)
     monkeypatch.setenv("IARA_CLIENT_ID", "id-teste")
     monkeypatch.setenv("IARA_CLIENT_SECRET", "segredo-teste")
     providers.clear_instances()
-    yield SdkFalso
+    yield FakeSdk
     providers.clear_instances()
 
 
-def test_chaves_da_iara_trocam_o_modelo(monkeypatch):
+def test_iara_keys_switch_model(monkeypatch):
     for v in VARS:
         monkeypatch.delenv(v, raising=False)
-    llm = {"modelo": "anthropic:claude-opus-5-5", "modelo_iara": "iara:claude-opus-5-5"}
-    assert escolher_modelo(llm) == "anthropic:claude-opus-5-5"  # fora do banco: nada muda
+    llm = {"model": "anthropic:claude-opus-5-5", "iara_model": "iara:claude-opus-5-5"}
+    assert choose_model(llm) == "anthropic:claude-opus-5-5"  # fora do banco: nada muda
     monkeypatch.setenv("IARA_CLIENT_ID", "x")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-x")  # mesmo com a chave da Anthropic esquecida no arquivo
-    assert escolher_modelo(llm) == "iara:claude-opus-5-5"
-    assert escolher_modelo(llm, "anthropic:claude-sonnet-5-5") == "anthropic:claude-sonnet-5-5"  # --modelo manda
-    assert escolher_modelo({**llm, "modelo_iara": ""}) == "anthropic:claude-opus-5-5"  # vazio = nunca troca
-    monkeypatch.setenv("LPU_MODELO", "iara:gpt-5.5")
-    assert escolher_modelo(llm) == "iara:gpt-5.5"
+    assert choose_model(llm) == "iara:claude-opus-5-5"
+    assert choose_model(llm, "anthropic:claude-sonnet-5-5") == "anthropic:claude-sonnet-5-5"  # --model manda
+    assert choose_model({**llm, "iara_model": ""}) == "anthropic:claude-opus-5-5"  # vazio = nunca troca
+    monkeypatch.setenv("COMPARATOR_MODEL", "iara:gpt-5.5")
+    assert choose_model(llm) == "iara:gpt-5.5"
 
 
-def test_config_do_projeto_aponta_para_a_iara(iara):
-    cfg = carregar_config()
-    assert cfg.modelo.startswith("iara:")
-    opcoes = cfg.provider_options["iara"]
-    assert opcoes["environment"] in ("dev", "homol", "prod")
-    assert cfg.modelo.split(":", 1)[1] in opcoes["models"]["bedrock"]  # vai para o bedrock pelo catálogo
+def test_project_config_points_to_iara(iara):
+    cfg = load_config()
+    assert cfg.model.startswith("iara:")
+    options = cfg.provider_options["iara"]
+    assert options["environment"] in ("dev", "homol", "prod")
+    assert cfg.model.split(":", 1)[1] in options["models"]["bedrock"]  # vai para o bedrock pelo catálogo
 
 
-def test_analise_completa_pela_iara(iara, tmp_path):
-    cfg = carregar_config()
-    cfg.paralelizar_acima, cfg.max_paralelo = 10, 4  # força a divisão por disciplina: várias chamadas em paralelo
-    _, xlsx = analisar(BASE, tmp_path, cfg)
-    assert not verificar_xlsx(xlsx)
-    assert len(iara.clientes) == 1  # um cliente só, mesmo com chamadas simultâneas
-    cliente = iara.clientes[0]
-    assert cliente["client_id"] == "id-teste" and cliente["client_secret"] == "segredo-teste"
-    assert cliente["provider"] == "bedrock" and cliente["environment"] == cfg.provider_options["iara"]["environment"]
-    assert iara.chamadas and all(c["model"] == "claude-opus-5-5" for c in iara.chamadas)
-    assert all(c["response_format"]["type"] == "json_schema" for c in iara.chamadas)
+def test_full_analysis_through_iara(iara, tmp_path):
+    cfg = load_config()
+    cfg.split_above, cfg.max_parallel = 10, 4  # força a divisão por disciplina: várias chamadas em paralelo
+    _, xlsx = analyze(BASE, tmp_path, cfg)
+    assert not verify_xlsx(xlsx)
+    assert len(iara.clients) == 1  # um cliente só, mesmo com chamadas simultâneas
+    client = iara.clients[0]
+    assert client["client_id"] == "id-teste" and client["client_secret"] == "segredo-teste"
+    assert client["provider"] == "bedrock" and client["environment"] == cfg.provider_options["iara"]["environment"]
+    assert iara.calls and all(c["model"] == "claude-opus-5-5" for c in iara.calls)
+    assert all(c["response_format"]["type"] == "json_schema" for c in iara.calls)
 
 
-def test_backend_sem_reasoning_effort(iara):
-    iara.recusar_reasoning = True
-    cfg = carregar_config()
+def test_backend_without_reasoning_effort(iara):
+    iara.reject_reasoning = True
+    cfg = load_config()
     cfg.effort = "high"
-    assert "Geral" in _testar_conexao(cfg)
-    assert "reasoning_effort" in iara.chamadas[0] and "reasoning_effort" not in iara.chamadas[-1]
+    assert "Geral" in _test_connection(cfg)
+    assert "reasoning_effort" in iara.calls[0] and "reasoning_effort" not in iara.calls[-1]
+
+
+def test_bedrock_thinking_error_falls_back_and_is_remembered(iara):
+    """BadRequestError 400 do Bedrock: "thinking.type.enabled is not supported for this model" (reasoning_effort virou thinking)."""
+    iara.reject_reasoning = True
+    iara.reject_message = ("BadRequestError: 400 BedrockException - the model returned the following errors: "
+                           "thinking.type.enabled is not supported for this model")
+    cfg = load_config()
+    cfg.effort = "high"
+    assert "Geral" in _test_connection(cfg)
+    assert "reasoning_effort" in iara.calls[0] and "reasoning_effort" not in iara.calls[-1]
+    n = len(iara.calls)
+    assert "Geral" in _test_connection(cfg)  # o modelo é lembrado: a próxima chamada já vai sem o parâmetro (1 só chamada)
+    assert len(iara.calls) == n + 1 and "reasoning_effort" not in iara.calls[-1]
+
+
+def test_iara_does_not_send_effort_by_default(iara):
+    cfg = load_config()
+    assert cfg.model.startswith("iara:") and cfg.effort == ""
+    _test_connection(cfg)
+    assert all("reasoning_effort" not in c for c in iara.calls)

@@ -1,21 +1,21 @@
 import { createContext, useContext } from "react";
-import type { PainelConfig } from "./types";
+import type { PanelConfig } from "./types";
 
-export type TabId = "resultado" | "executar" | "historico";
+export type TabId = "result" | "run" | "history";
 
 /** Estado compartilhado entre as abas do painel. */
-export interface PainelState {
-  config: PainelConfig;
+export interface PanelState {
+  config: PanelConfig;
   goTo: (tab: TabId) => void;
-  /** Resultado aberto na aba Resultado (id = pasta em saida/). */
-  resultadoId: string | null;
-  abrirResultado: (id: string) => void;
+  /** Resultado aberto na aba Resultado (id = pasta em output/). */
+  resultId: string | null;
+  openResult: (id: string) => void;
 }
 
-export const PainelContext = createContext<PainelState | null>(null);
+export const PanelContext = createContext<PanelState | null>(null);
 
-export function usePainel(): PainelState {
-  const ctx = useContext(PainelContext);
-  if (!ctx) throw new Error("usePainel fora do PainelContext");
+export function usePanel(): PanelState {
+  const ctx = useContext(PanelContext);
+  if (!ctx) throw new Error("usePanel fora do PanelContext");
   return ctx;
 }

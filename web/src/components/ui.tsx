@@ -1,6 +1,6 @@
 import { Component, useEffect, useLayoutEffect, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { CLASSES, DESCRICOES, STATUS_EXECUCAO } from "../format";
+import { CLASSES, DESCRIPTIONS, RUN_STATUS } from "../format";
 
 /** Dica (ⓘ) que explica um título: abre ao passar o mouse, focar ou tocar (copiada do painel do Golden Dataset). */
 export function InfoTip({ label, children }: { label: string; children: ReactNode }) {
@@ -59,23 +59,23 @@ export function InfoTip({ label, children }: { label: string; children: ReactNod
 }
 
 /** Classificação da análise com cor de status e rótulo (nunca só a cor). */
-export function ClasseTag({ cod }: { cod: string | null | undefined }) {
-  if (!cod) return <span className="muted">—</span>;
-  const meta = CLASSES[cod] ?? { rotulo: cod, tom: "neutro" };
+export function ClassTag({ code }: { code: string | null | undefined }) {
+  if (!code) return <span className="muted">—</span>;
+  const meta = CLASSES[code] ?? { label: code, tone: "neutral" };
   return (
-    <span className={`status-tag tom-${meta.tom}`} title={DESCRICOES[cod]}>
-      {meta.rotulo}
+    <span className={`status-tag tone-${meta.tone}`} title={DESCRIPTIONS[code]}>
+      {meta.label}
     </span>
   );
 }
 
 /** Título com dica (ⓘ) ao lado: rótulos de campos, cabeçalhos de cards e indicadores. */
-export function Rotulo({ texto, info }: { texto: ReactNode; info?: ReactNode }) {
-  if (!info) return <>{texto}</>;
+export function LabelWithInfo({ text, info }: { text: ReactNode; info?: ReactNode }) {
+  if (!info) return <>{text}</>;
   return (
-    <span className="rotulo-info">
-      {texto}
-      <InfoTip label={typeof texto === "string" ? texto : "este item"}>{info}</InfoTip>
+    <span className="label-info">
+      {text}
+      <InfoTip label={typeof text === "string" ? text : "este item"}>{info}</InfoTip>
     </span>
   );
 }
@@ -84,19 +84,19 @@ export function Rotulo({ texto, info }: { texto: ReactNode; info?: ReactNode }) 
  * Caixa explicativa recolhível ("Como ler…"). Fica aberta na primeira visita; o estado aberto/fechado é lembrado no
  * navegador por `id`.
  */
-export function InfoBox({ id, titulo, children }: { id: string; titulo: ReactNode; children: ReactNode }) {
-  const chave = `comparador-infobox-${id}`;
-  const [aberta, setAberta] = useState(() => {
+export function InfoBox({ id, title, children }: { id: string; title: ReactNode; children: ReactNode }) {
+  const key = `comparator-infobox-${id}`;
+  const [isOpen, setAberta] = useState(() => {
     try {
-      return localStorage.getItem(chave) !== "0";
+      return localStorage.getItem(key) !== "0";
     } catch {
       return true;
     }
   });
-  const alternar = () => {
+  const toggle = () => {
     setAberta((a) => {
       try {
-        localStorage.setItem(chave, a ? "0" : "1");
+        localStorage.setItem(key, a ? "0" : "1");
       } catch {
         /* armazenamento indisponível */
       }
@@ -104,28 +104,28 @@ export function InfoBox({ id, titulo, children }: { id: string; titulo: ReactNod
     });
   };
   return (
-    <section className={`infobox${aberta ? " aberta" : ""}`}>
-      <button type="button" className="infobox-head" onClick={alternar} aria-expanded={aberta}>
-        <span className="infobox-icone" aria-hidden>
+    <section className={`infobox${isOpen ? " open" : ""}`}>
+      <button type="button" className="infobox-head" onClick={toggle} aria-expanded={isOpen}>
+        <span className="infobox-icon" aria-hidden>
           i
         </span>
-        <span className="infobox-titulo">{titulo}</span>
-        <span className="infobox-seta" aria-hidden>
-          {aberta ? "Ocultar ▴" : "Mostrar ▾"}
+        <span className="infobox-title">{title}</span>
+        <span className="infobox-arrow" aria-hidden>
+          {isOpen ? "Ocultar ▴" : "Mostrar ▾"}
         </span>
       </button>
-      {aberta && <div className="infobox-corpo">{children}</div>}
+      {isOpen && <div className="infobox-body">{children}</div>}
     </section>
   );
 }
 
 /** Status de uma execução. */
 export function StatusTag({ status }: { status: string }) {
-  const meta = STATUS_EXECUCAO[status] ?? { rotulo: status, tom: "neutro" as const };
+  const meta = RUN_STATUS[status] ?? { label: status, tone: "neutral" as const };
   return (
-    <span className={`status-tag tom-${meta.tom}`}>
-      {status === "executando" && <Spinner />}
-      {meta.rotulo}
+    <span className={`status-tag tone-${meta.tone}`}>
+      {status === "running" && <Spinner />}
+      {meta.label}
     </span>
   );
 }
@@ -135,7 +135,7 @@ export function Kpi(props: { label: string; value: ReactNode; sub?: ReactNode; h
   return (
     <div className={`kpi${props.highlight ? " kpi-highlight" : ""}`}>
       <div className="kpi-label">
-        <Rotulo texto={props.label} info={props.info} />
+        <LabelWithInfo text={props.label} info={props.info} />
       </div>
       <div className="kpi-value">{props.value}</div>
       {props.sub != null && <div className="kpi-sub">{props.sub}</div>}
@@ -210,7 +210,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: s
           <b>Esta tela encontrou um erro e não pôde ser exibida.</b>
           <span className="mono small">{this.state.error.message}</span>
           <span>
-            Se você atualizou o projeto, reinicie o painel (Ctrl+C e <code>python main.py --painel</code>) e recarregue a página.
+            Se você atualizou o projeto, reinicie o painel (Ctrl+C e <code>python main.py --panel</code>) e recarregue a página.
           </span>
         </div>
       </Notice>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { ArquivoBase, Execucao, InfoBase, PainelConfig, ResultadoCompleto, ResultadoResumoLista } from "./types";
+import type { InputFile, Run, InfoBase, PanelConfig, FullResult, ResultListItem } from "./types";
 
 /** Chama a API e devolve o JSON; erros HTTP viram `Error` com o `detail` da API. */
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -20,39 +20,39 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const post = <T,>(path: string, body?: unknown) =>
   request<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 
-export interface ParametrosExecucao {
+export interface RunParams {
   /** uma ou várias bases (juntadas na análise) */
   bases: string[];
   /** nome do resultado, sem o prefixo BASE_RESULTADO_MATCH_CONTEXTUAL_ (vazio = derivado das bases) */
-  nome: string | null;
-  aba: string | null;
-  modelo: string | null;
+  name: string | null;
+  sheet: string | null;
+  model: string | null;
   effort: string | null;
-  max_paralelo: number | null;
-  paralelizar_acima: number | null;
-  refazer: boolean;
-  simulado: string | null;
+  max_parallel: number | null;
+  split_above: number | null;
+  redo: boolean;
+  simulated: string | null;
 }
 
 const enc = encodeURIComponent;
 
 export const api = {
-  config: () => request<PainelConfig>("/config"),
-  bases: () => request<{ bases: ArquivoBase[]; simulados: ArquivoBase[] }>("/bases"),
-  abas: (caminho: string) => request<string[]>(`/bases/abas?caminho=${enc(caminho)}`),
-  info: (caminho: string, aba?: string | null) => request<InfoBase>(`/bases/info?caminho=${enc(caminho)}${aba ? `&aba=${enc(aba)}` : ""}`),
-  nomeResultado: (bases: string[], nome?: string | null) =>
-    request<{ nome: string }>(`/nome-resultado?${bases.map((b) => `bases=${enc(b)}`).join("&")}${nome ? `&nome=${enc(nome)}` : ""}`),
-  upload: (nome: string, conteudoBase64: string) => post<ArquivoBase>("/bases/upload", { nome, conteudo_base64: conteudoBase64 }),
-  iniciar: (p: ParametrosExecucao) => post<Execucao>("/execucoes", p),
-  execucao: (id: string) => request<Execucao>(`/execucoes/${enc(id)}`),
-  atual: () => request<Execucao | { status: "nenhuma" }>("/execucoes/atual"),
-  interromper: (id: string) => post<Execucao>(`/execucoes/${enc(id)}/interromper`),
-  resultados: () => request<ResultadoResumoLista[]>("/resultados"),
-  resultado: (id: string) => request<ResultadoCompleto>(`/resultados/${enc(id)}`),
-  /** Endereço para baixar (ou abrir, com `baixar=false`) um arquivo do resultado. */
-  arquivo: (id: string, tipo: "excel" | "html" | "json", baixar = true) =>
-    `/api/resultados/${enc(id)}/arquivo/${tipo}${baixar ? "" : "?baixar=false"}`,
+  config: () => request<PanelConfig>("/config"),
+  bases: () => request<{ bases: InputFile[]; simulated: InputFile[] }>("/bases"),
+  sheets: (path: string) => request<string[]>(`/bases/sheets?path=${enc(path)}`),
+  info: (path: string, sheet?: string | null) => request<InfoBase>(`/bases/info?path=${enc(path)}${sheet ? `&sheet=${enc(sheet)}` : ""}`),
+  resultName: (bases: string[], name?: string | null) =>
+    request<{ name: string }>(`/result-name?${bases.map((b) => `bases=${enc(b)}`).join("&")}${name ? `&name=${enc(name)}` : ""}`),
+  upload: (name: string, contentBase64: string) => post<InputFile>("/bases/upload", { name, content_base64: contentBase64 }),
+  start: (p: RunParams) => post<Run>("/runs", p),
+  run: (id: string) => request<Run>(`/runs/${enc(id)}`),
+  current: () => request<Run | { status: "none" }>("/runs/current"),
+  stop: (id: string) => post<Run>(`/runs/${enc(id)}/stop`),
+  results: () => request<ResultListItem[]>("/results"),
+  result: (id: string) => request<FullResult>(`/results/${enc(id)}`),
+  /** Endereço para baixar (ou abrir, com `as_download=false`) um arquivo do resultado. */
+  file: (id: string, kind: "excel" | "html" | "json", asDownload = true) =>
+    `/api/results/${enc(id)}/file/${kind}${asDownload ? "" : "?as_download=false"}`,
 };
 
 /** Carrega dados com estado de carregamento/erro e recarga. */
@@ -79,11 +79,11 @@ export function useApi<T>(loader: () => Promise<T>, deps: unknown[] = []) {
 }
 
 /** Lê um arquivo do computador como base64 (sem o prefixo data:). */
-export function lerBase64(arquivo: File): Promise<string> {
+export function readBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result).split(",", 2)[1] ?? "");
     r.onerror = () => reject(r.error);
-    r.readAsDataURL(arquivo);
+    r.readAsDataURL(file);
   });
 }
