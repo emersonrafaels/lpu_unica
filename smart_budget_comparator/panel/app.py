@@ -27,6 +27,7 @@ from ..config import CREDENTIALS, ROOT, load_config, load_secrets, read_settings
 from ..metrics import summary
 from ..naming import analysis_name
 from ..pipeline import PROGRESS_FILE, analyze, result_files, load_analysis, find_result, result_name, result_name_for
+from ..llm import run_history
 from ..report import save_html
 from .jobs import Run, RunRegistry
 
@@ -77,7 +78,11 @@ class RunRequest(BaseModel):
     effort: str | None = None
     max_parallel: int | None = Field(default=None, ge=1, le=32)
     split_above: int | None = Field(default=None, ge=1)
+    max_records_per_call: int | None = Field(default=None, ge=1, description="registros por chamada (reusar uma execução usa o valor dela)")
     redo: bool = False
+    # checkpoints: "any_model" reaproveita o que já foi rodado com qualquer modelo (o modelo escolhido só faz o que falta);
+    # "same_model" só os do modelo escolhido; "none" começa do zero (igual a redo)
+    reuse: Literal["any_model", "same_model", "none"] = "same_model"
     simulated: str | None = None
 
 
@@ -231,23 +236,49 @@ def create_app(web_dist: Path | None = WEB_DIST, warm_up: bool = True) -> FastAP
         bases = [_inside(c, DATA_DIR) for c in paths]
         simulated = _inside(body.simulated, DATA_DIR) if body.simulated else None
         cfg = load_config(body.model or None)
-        overrides = {k: v for k, v in {"effort": body.effort, "max_parallel": body.max_parallel, "split_above": body.split_above}.items()
-                    if v is not None}
+        overrides = {k: v for k, v in {"effort": body.effort, "max_parallel": body.max_parallel, "split_above": body.split_above,
+                                       "max_records_per_call": body.max_records_per_call}.items() if v is not None}
+        redo = body.redo or body.reuse == "none"
         cfg = replace(cfg, **overrides)
         name = (body.name or "").strip() or None
         output = OUTPUT_DIR / result_name_for(bases, name)
         params = {"model": f"simulado ({simulated.name})" if simulated else cfg.model, "effort": cfg.effort, "max_parallel": cfg.max_parallel,
-                      "split_above": cfg.split_above, "redo": body.redo, "sheet": body.sheet or None,
+                      "split_above": cfg.split_above, "max_records_per_call": cfg.max_records_per_call, "redo": redo,
+                      "reuse": "none" if redo else body.reuse, "sheet": body.sheet or None,
                       "base": " + ".join(_rel(b) for b in bases), "bases": [_rel(b) for b in bases], "name": output.name}
         ex = Run(bases=bases, output=output, params=params)
 
         def work(e: Run) -> None:
-            analyze(bases, output, cfg, body.sheet or None, simulated, redo=body.redo, progress=e.progress, name=name)
+            analyze(bases, output, cfg, body.sheet or None, simulated, redo=redo, progress=e.progress, name=name,
+                    reuse_other_models=body.reuse == "any_model")
 
         try:
             return runs.start(ex, work).snapshot()
         except RuntimeError as e:
             raise HTTPException(409, str(e)) from e
+
+    @app.get("/api/checkpoints")
+    def checkpoints(bases: list[str] = Query(default=[]), name: str | None = None) -> dict[str, Any]:
+        """O que já foi rodado para o resultado destas bases: chamadas salvas por modelo e histórico de execuções."""
+        folder = OUTPUT_DIR / result_name_for([Path(b) for b in bases] or [Path("BASE")], name or None)
+        per_model: dict[str, dict[str, Any]] = {}
+        obsolete = 0  # checkpoints de versões antigas do código (outro formato/nomes): não são reaproveitáveis
+        cache = folder / "cache_llm"
+        for f in cache.glob("*.json") if cache.exists() else []:
+            data = _read_json(f)
+            if not data or not data.get("model") or "response" not in data:
+                obsolete += 1
+                continue
+            m = per_model.setdefault(data.get("model") or "?", {"model": data.get("model") or "?", "calls": 0, "last_saved": ""})
+            m["calls"] += 1
+            m["last_saved"] = max(m["last_saved"], data.get("saved_at") or "")
+        history = run_history(folder)
+        prog = _read_json(folder / PROGRESS_FILE)
+        if prog.get("start") and prog.get("model") and not any(r.get("started_at") == prog["start"] for r in history):
+            history.append({"started_at": prog["start"], **{k: prog.get(k) for k in ("model", "status", "api_calls", "cache_calls", "duration_s")}})
+        return {"result_id": folder.name, "exists": folder.exists(), "calls": sum(m["calls"] for m in per_model.values()),
+                "models": sorted(per_model.values(), key=lambda m: -m["calls"]), "obsolete": obsolete,
+                "runs": sorted(history, key=lambda r: r.get("started_at") or "", reverse=True)}
 
     @app.get("/api/runs/current")
     def current() -> dict[str, Any]:
@@ -304,7 +335,7 @@ def create_app(web_dist: Path | None = WEB_DIST, warm_up: bool = True) -> FastAP
     def file_name(id_: str, kind: Literal["excel", "html", "json"], as_download: bool = True) -> FileResponse:
         files = _result(id_)
         target = files[kind]
-        if kind == "html" and not target.exists():  # resultados de antes do relatório HTML: gera na hora
+        if kind == "html" and files["json"].exists():  # sempre regera: o relatório acompanha o layout atual, inclusive em resultados antigos
             save_html(load_analysis(files["json"]), target)
         if not target.exists():
             raise HTTPException(404, f"{target.name} não encontrado; regenere com python main.py --excel {_rel(files['json'])}")

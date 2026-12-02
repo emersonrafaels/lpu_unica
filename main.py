@@ -90,6 +90,8 @@ def _args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--excel", type=Path, metavar="JSON", help="só regera o Excel e o HTML a partir do JSON de um resultado")
     p.add_argument("--open", dest="open_after", action="store_true", help="abre o Excel ao terminar")
     p.add_argument("--redo", action="store_true", help="ignora os checkpoints e chama o modelo de novo (os novos resultados são salvos)")
+    p.add_argument("--reuse-any-model", action="store_true",
+                   help="reaproveita checkpoints feitos com outro modelo (mesmo conteúdo); o modelo atual só faz as chamadas que faltam")
     p.add_argument("--parallel", type=int, metavar="N", help="máximo de chamadas simultâneas ao modelo (sobrescreve llm.max_paralelo)")
     p.add_argument("--test-connection", action="store_true", help="faz 1 chamada mínima ao modelo configurado e sai (valida chaves e modelo)")
     p.add_argument("--panel", action="store_true",
@@ -132,7 +134,8 @@ def main(argv: list[str] | None = None) -> int:
             cfg.max_parallel = args.parallel
         log.info("bases: %s · saída: %s · %s", ", ".join(b.name for b in bases), output, f"simulado: {simulated.name}" if simulated else f"modelo: {cfg.model}")
         try:
-            json_file, xlsx_file = analyze(bases, output, cfg, args.sheet or ex.get("sheet") or None, simulated, redo=args.redo, name=name)
+            json_file, xlsx_file = analyze(bases, output, cfg, args.sheet or ex.get("sheet") or None, simulated, redo=args.redo, name=name,
+                                               reuse_other_models=args.reuse_any_model)
         except IncompleteRun as e:
             print(f"\nExecução incompleta ({time.perf_counter() - start:.0f} s).\n{e}")
             return 2

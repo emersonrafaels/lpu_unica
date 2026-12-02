@@ -3,6 +3,7 @@ anthropic>=0.70
 xlsxwriter>=3.2
 openpyxl>=3.1
 # opcionais: openai, google-genai (outros provedores)
+# opcional: sentence-transformers (contingência sem LLM por embeddings, modelo BAAI/bge-m3)
 pytest>=8
 formulas>=1.2   # opcional: teste de recálculo das fórmulas
 

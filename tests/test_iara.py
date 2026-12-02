@@ -34,6 +34,10 @@ def _response(content: str, finish: str = "stop"):
               usage=ns(prompt_tokens=100, completion_tokens=50, prompt_tokens_details=None))
 
 
+class APIConnectionError(Exception):
+    """Mesmo nome da exceção dos SDKs (openai/anthropic) que a IARA repassa."""
+
+
 class FakeSdk:
     """Imita `iaragenai.IaraGenAI`: guarda os argumentos do cliente e das chamadas; responde no formato Chat Completions."""
 
@@ -41,6 +45,8 @@ class FakeSdk:
     calls: list[dict] = []
     reject_reasoning = False
     reject_message = "Error code: 400 - Unsupported parameter: 'reasoning_effort'"
+    fail_times = 0  # quantas chamadas seguidas falham com APIConnectionError antes de responder
+    reject_timeout = False  # imita um SDK que não aceita o parâmetro timeout
     lock = threading.Lock()
 
     def __init__(self, **kw):
@@ -53,6 +59,16 @@ class FakeSdk:
             FakeSdk.calls.append(kw)
         if FakeSdk.reject_reasoning and "reasoning_effort" in kw:
             raise RuntimeError(FakeSdk.reject_message)
+        if FakeSdk.reject_timeout and "timeout" in kw:
+            raise TypeError("create() got an unexpected keyword argument 'timeout'")
+        with self.lock:
+            fail = FakeSdk.fail_times > 0
+            FakeSdk.fail_times -= fail
+        if fail:
+            try:
+                raise OSError("Server disconnected without sending a response.")
+            except OSError as cause:
+                raise APIConnectionError("Connection error.") from cause
         regs = [json.loads(row) for row in _text(kw["messages"]).splitlines() if row.startswith("{")]
         if kw["response_format"]["json_schema"]["name"] == "DisciplinePartitionLLM":
             return _response(json.dumps({"records": [{"record_id": r["id"], "discipline": "Geral"} for r in regs]}))
@@ -69,6 +85,7 @@ class FakeSdk:
 @pytest.fixture
 def iara(monkeypatch):
     FakeSdk.clients, FakeSdk.calls, FakeSdk.reject_reasoning = [], [], False
+    FakeSdk.fail_times, FakeSdk.reject_timeout = 0, False
     FakeSdk.reject_message = "Error code: 400 - Unsupported parameter: 'reasoning_effort'"
     monkeypatch.setitem(sys.modules, "iaragenai", types.SimpleNamespace(IaraGenAI=FakeSdk))
     for v in VARS:
@@ -142,3 +159,38 @@ def test_iara_does_not_send_effort_by_default(iara):
     assert cfg.model.startswith("iara:") and cfg.effort == ""
     _test_connection(cfg)
     assert all("reasoning_effort" not in c for c in iara.calls)
+
+
+def test_connection_error_is_retried_with_backoff(iara, monkeypatch, caplog):
+    from smart_budget_comparator.providers import iara as iara_module
+
+    waits: list[float] = []
+    monkeypatch.setattr(iara_module.time, "sleep", waits.append)
+    iara.fail_times = 2
+    cfg = load_config()
+    assert "Geral" in _test_connection(cfg)
+    assert len(iara.calls) == 3 and len(waits) == 2 and waits[0] >= 3  # espera de segundos, não de 1 s
+    retries = [r for r in caplog.records if "iara_retry" in r.getMessage()]
+    assert len(retries) == 2 and "causa: OSError" in retries[0].getMessage()  # a causa de baixo nível aparece no log
+
+
+def test_connection_error_after_all_retries_is_transient(iara, monkeypatch):
+    from smart_budget_comparator.providers import ProviderError
+    from smart_budget_comparator.providers import iara as iara_module
+
+    monkeypatch.setattr(iara_module.time, "sleep", lambda s: None)
+    iara.fail_times = 99
+    cfg = load_config()
+    with pytest.raises(ProviderError) as err:
+        _test_connection(cfg)
+    assert err.value.transient and "APIConnectionError" in str(err.value) and "causa: OSError" in str(err.value)
+
+
+def test_timeout_is_sent_and_dropped_if_rejected(iara):
+    cfg = load_config()
+    _test_connection(cfg)
+    assert iara.calls[-1]["timeout"] == cfg.timeout_s  # o timeout_s do settings.toml chega ao SDK
+    providers.clear_instances()
+    iara.reject_timeout, iara.calls = True, []
+    assert "Geral" in _test_connection(cfg)
+    assert "timeout" in iara.calls[0] and "timeout" not in iara.calls[-1]

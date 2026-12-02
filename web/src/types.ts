@@ -46,7 +46,8 @@ export interface InfoBase {
   error?: string;
 }
 
-export type CallStatus = "queued" | "running" | "done" | "checkpoint" | "failed" | "interrupted";
+/** "fallback": a IA falhou e o bloco foi agrupado sem LLM (embeddings); "skipped": seguiu como não classificado. */
+export type CallStatus = "queued" | "running" | "done" | "checkpoint" | "failed" | "interrupted" | "fallback" | "skipped";
 
 export interface Call {
   phase: string;
@@ -153,10 +154,26 @@ export interface SupplierPhase {
   excess_over_lowest: number;
 }
 
+/** Indicadores de um escopo: "Todas as fases" (key "all") ou uma fase (key = nome da fase). */
 export interface PhaseSummary {
+  key: string;
+  /** rótulo do escopo ("Todas as fases", "Fase 1"...) */
   phase: string;
+  phases: string[];
+  records: number;
+  grouped_records: number;
   groups: number;
   compared_groups: number;
+  /** funil encadeado: cada etapa é subconjunto da anterior */
+  funnel: { services: number; multi_supplier: number; same_service: number; price_compared: number };
+  coverage: { all_suppliers: number; some_suppliers: number; one_supplier: number };
+  exclusives: number;
+  total_excess: number;
+  opportunities_count: number;
+  cheapest_supplier: string | null;
+  cheapest_value: number | null;
+  priciest_supplier: string | null;
+  priciest_value: number | null;
   human_review: number;
   avg_score: number | null;
   per_equivalence: Record<string, number>;
@@ -227,6 +244,8 @@ export interface Summary {
     total_excess: number;
   };
   per_phase: PhaseSummary[];
+  /** seletor de escopo: "Todas as fases" (se houver mais de uma) e cada fase */
+  scopes: PhaseSummary[];
   opportunities: Opportunity[];
   largest_differences: {
     phase: string;
@@ -301,4 +320,32 @@ export interface FullResult {
     calls: Call[] | null;
     phase_list: string[] | null;
   };
+}
+
+/** Execução registrada em output/<resultado>/runs.json (ou o progress.json de pastas antigas). */
+export interface SavedRun {
+  run_id?: string;
+  started_at: string;
+  model?: string;
+  status?: string;
+  effort?: string;
+  split_above?: number;
+  max_records_per_call?: number;
+  reuse?: string;
+  api_calls?: number;
+  cache_calls?: number;
+  other_model_calls?: number;
+  duration_s?: number;
+  fallbacks?: number;
+}
+
+/** GET /api/checkpoints: o que já foi rodado para o resultado das bases escolhidas. */
+export interface CheckpointInfo {
+  result_id: string;
+  exists: boolean;
+  calls: number;
+  /** checkpoints de versões antigas do código (não reaproveitáveis) */
+  obsolete?: number;
+  models: { model: string; calls: number; last_saved: string }[];
+  runs: SavedRun[];
 }

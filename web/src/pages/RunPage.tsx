@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { api, readBase64, useApi, type RunParams } from "../api";
 import { LiveView } from "../components/LiveView";
 import { InputSelector } from "../components/InputSelector";
-import { InfoBox, InfoTip, Loading, Notice, LabelWithInfo } from "../components/ui";
+import { SavedRuns, type Reuse } from "../components/SavedRuns";
+import { InfoBox, Loading, Notice, LabelWithInfo } from "../components/ui";
 import { usePanel } from "../context";
-import { num } from "../format";
-import type { Run, InfoBase } from "../types";
+import { dateTime, num } from "../format";
+import type { Run, InfoBase, CheckpointInfo, SavedRun } from "../types";
 
 const POLL_MS = 1000;
 const OTHER = "__other__";
@@ -29,7 +30,10 @@ export function RunPage() {
   const [effort, setEffort] = useState(config.effort);
   const [maxParallel, setMaxParallel] = useState(config.max_parallel);
   const [splitAbove, setSplitAbove] = useState(config.split_above);
-  const [redo, setRedo] = useState(false);
+  const [reuse, setReuse] = useState<Reuse>("any_model");
+  const [maxRecords, setMaxRecords] = useState(config.max_records_per_call);
+  const [saved, setSaved] = useState<CheckpointInfo | null>(null);
+  const [reusedRun, setReusedRun] = useState<SavedRun | null>(null);
   const [simulated, setSimulated] = useState("");
 
   // Retoma a execução em andamento (ou a última) ao abrir a aba.
@@ -64,6 +68,22 @@ export function RunPage() {
     }, 250);
     return () => window.clearTimeout(t);
   }, [selected.join("|"), name]);
+
+  // O que já foi rodado para este resultado (checkpoints por modelo e histórico); recarrega quando uma execução termina.
+  useEffect(() => {
+    if (!selected.length) return setSaved(null);
+    const t = window.setTimeout(() => {
+      api.checkpoints(selected, name.trim() || null).then(setSaved).catch(() => setSaved(null));
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [selected.join("|"), name, run?.status]);
+
+  const useRun = (r: SavedRun) => {
+    setReuse("any_model");
+    if (r.split_above) setSplitAbove(r.split_above);
+    if (r.max_records_per_call) setMaxRecords(r.max_records_per_call);
+    setReusedRun(r);
+  };
 
   // Acompanha a execução enquanto ela roda.
   useEffect(() => {
@@ -101,7 +121,9 @@ export function RunPage() {
       effort: effort,
       max_parallel: maxParallel,
       split_above: splitAbove,
-      redo,
+      max_records_per_call: maxRecords,
+      redo: reuse === "none",
+      reuse,
       simulated: simulated || null,
     };
     try {
@@ -150,7 +172,8 @@ export function RunPage() {
           </li>
           <li>
             <b>Checkpoints:</b> cada chamada concluída é salva na hora. Se você interromper, se a rede cair ou se a API falhar, rodar de novo refaz só o que
-            faltou, sem pagar de novo pelo resto.
+            faltou, sem pagar de novo pelo resto. Trocar de modelo não apaga nada: escolha antes de executar se quer reaproveitar o que outros modelos já
+            fizeram.
           </li>
           <li>
             <b>Resultado:</b> <code>output/BASE_RESULTADO_MATCH_CONTEXTUAL_&lt;BASE&gt;/</code>, com o Excel, o relatório HTML e o JSON de mesmo nome.
@@ -308,6 +331,17 @@ export function RunPage() {
               />
             </label>
             <label className="field">
+              <LabelWithInfo text="Registros por chamada (máx.)" info="Disciplinas com mais registros que isso são divididas em partes. Mudar o valor muda a divisão: as partes deixam de bater com os checkpoints e são refeitas. Ao reusar uma execução, o valor dela é usado." />
+              <input
+                className="input"
+                type="number"
+                min={10}
+                value={maxRecords}
+                onChange={(e) => setMaxRecords(Number(e.target.value) || 10)}
+                disabled={running}
+              />
+            </label>
+            <label className="field">
               <LabelWithInfo text="Respostas simuladas (sem chamar o modelo)" info="Usa respostas prontas de um JSON em vez do modelo: serve para demonstração e testes, sem custo. Só vale para a base correspondente (ex.: data/base_ficticia.csv)." />
               <select className="input" value={simulated} onChange={(e) => setSimulated(e.target.value)} disabled={running}>
                 <option value="">Não — usar o modelo</option>
@@ -326,15 +360,19 @@ export function RunPage() {
             painel.
           </Notice>
         )}
-        <div className="row" style={{ justifyContent: "space-between" }}>
-          <label className="check">
-            <input type="checkbox" checked={redo} onChange={(e) => setRedo(e.target.checked)} disabled={running} />
-            Ignorar checkpoints e chamar o modelo de novo (<code>--redo</code>)
-            <InfoTip label="Ignorar checkpoints">
-              Normalmente, chamadas já feitas com o mesmo modelo, prompt e registros são reaproveitadas, sem custo. Marque para forçar uma análise nova
-              (por exemplo, para comparar respostas). Os novos resultados substituem os checkpoints.
-            </InfoTip>
-          </label>
+        {!simulated && (
+          <SavedRuns info={saved} model={model} reuse={reuse} onReuse={setReuse} onUseRun={useRun} disabled={running} />
+        )}
+        {reusedRun && !simulated && (
+          <Notice kind="good">
+            <span>
+              Reusando a execução de {dateTime(reusedRun.started_at)} ({reusedRun.model}): mesma divisão em partes
+              {reusedRun.max_records_per_call ? ` (${reusedRun.max_records_per_call} registros por chamada` : " ("}
+              {reusedRun.split_above ? `, divisão por disciplina acima de ${reusedRun.split_above})` : ")"} e checkpoints de qualquer modelo.
+            </span>
+          </Notice>
+        )}
+        <div className="row" style={{ justifyContent: "flex-end" }}>
           <button
             className="btn btn-primary"
             onClick={start}

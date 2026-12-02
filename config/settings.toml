@@ -30,8 +30,17 @@ max_retries = 4
 # Valor menor = mais rápido, mas equivalências entre disciplinas diferentes deixam de ser vistas na mesma chamada.
 split_above = 80
 max_parallel = 6           # máximo de chamadas simultâneas ao provedor (respeite o limite de taxa da sua conta)
-max_records_per_call = 260   # teto de registros por chamada de equivalência (disciplinas maiores são divididas)
+max_records_per_call = 260   # teto de registros por chamada de equivalência (disciplinas maiores são divididas). Mudar este valor muda a divisão e invalida os checkpoints das disciplinas grandes; se uma chamada grande falhar ou for cortada, ela já é dividida ao meio automaticamente
 cache = true               # checkpoints: reutiliza chamadas (cache_llm/) e fases (checkpoints/) já concluídas; --redo ignora
+
+[fallback]
+# Contingência sem LLM: se uma chamada de equivalência falhar mesmo depois das tentativas e de ser dividida em partes
+# menores, os registros daquele bloco são agrupados por similaridade semântica (embeddings), sempre como "possível
+# equivalência" e com conferência humana. Se o modelo de embeddings não estiver disponível, o bloco segue como
+# "não classificado" e a execução continua. Nada disso vai para o cache: rodar de novo tenta a IA outra vez nesses blocos.
+enabled = true
+model = "BAAI/bge-m3"      # nome no Hugging Face ou pasta local; se models/bge-m3/ existir (python scripts/download_bge_m3.py), é usada sem internet
+threshold = 0.80           # similaridade mínima (0 a 1) para agrupar dois itens de fornecedores diferentes
 
 [analysis]
 min_score_without_review = 80   # abaixo disso o grupo vai para a aba Validação Humana

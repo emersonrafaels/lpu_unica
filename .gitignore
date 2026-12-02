@@ -14,3 +14,6 @@ data/*
 !data/base_ficticia_sem_precos.csv
 !data/respostas_simuladas.json
 !data/bases_separadas/
+
+# modelos baixados localmente (ex.: scripts/download_bge_m3.py → models/bge-m3/): grandes demais para o git
+models/

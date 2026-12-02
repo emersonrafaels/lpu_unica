@@ -107,6 +107,13 @@ class Request:
         )
         return hashlib.sha256((base + signature_parts(self.parts)).encode()).hexdigest()
 
+    def content_key(self, output: type[BaseModel]) -> str:
+        """Identifica só o **conteúdo** da requisição (prompt, registros e schema), sem provedor, modelo, esforço e limite
+        de tokens: duas chamadas com a mesma content_key pedem a mesma coisa, ainda que a modelos diferentes. Usada para
+        reaproveitar checkpoints de outro modelo quando a pessoa escolhe isso."""
+        base = json.dumps([self.system, output.model_json_schema()], sort_keys=True, ensure_ascii=False)
+        return hashlib.sha256((base + signature_parts(self.parts)).encode()).hexdigest()
+
 
 @dataclass
 class Usage:

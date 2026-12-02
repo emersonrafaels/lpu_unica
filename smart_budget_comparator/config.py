@@ -45,6 +45,11 @@ class Config:
     top_divergences: int
     system_prompt: str
     provider_options: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # contingência sem LLM ([fallback]): se uma chamada falhar mesmo após tentativas e divisões, agrupa por
+    # similaridade de embeddings (ex.: bge-m3); se o modelo de embeddings não estiver disponível, segue em frente
+    fallback_enabled: bool = True
+    fallback_model: str = "BAAI/bge-m3"
+    fallback_threshold: float = 0.80
 
 
 def load_secrets() -> None:
@@ -95,7 +100,7 @@ def choose_model(llm: dict[str, Any], explicit: str | None = None) -> str:
 def load_config(model: str | None = None) -> Config:
     load_secrets()
     data = read_settings()
-    llm, analysis = data.get("llm", {}), data.get("analysis", {})
+    llm, analysis, fallback = data.get("llm", {}), data.get("analysis", {}), data.get("fallback", {})
     chosen_model = choose_model(llm, model)
     return Config(
         model=chosen_model,
@@ -112,4 +117,7 @@ def load_config(model: str | None = None) -> Config:
         top_divergences=int(analysis.get("top_divergences", 10)),
         system_prompt=(CONFIG_DIR / "system_prompt.md").read_text(encoding="utf-8"),
         provider_options={k: v for k, v in llm.get("provider_options", {}).items() if isinstance(v, dict)},
+        fallback_enabled=bool(fallback.get("enabled", True)),
+        fallback_model=str(fallback.get("model", "BAAI/bge-m3")),
+        fallback_threshold=float(fallback.get("threshold", 0.80)),
     )

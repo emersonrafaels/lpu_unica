@@ -114,6 +114,8 @@ export const CALL_STATUS: Record<string, { label: string; color: string }> = {
   checkpoint: { label: "Checkpoint", color: "var(--neutral)" },
   failed: { label: "Falhou", color: "var(--critical)" },
   interrupted: { label: "Interrompida", color: "var(--warning)" },
+  fallback: { label: "Sem IA (contingência)", color: "var(--serious)" },
+  skipped: { label: "Pulada (não classificada)", color: "var(--neutral)" },
 };
 
 export const RUN_STATUS: Record<string, { label: string; tone: Tone }> = {

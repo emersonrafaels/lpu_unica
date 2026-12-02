@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { InputFile, Run, InfoBase, PanelConfig, FullResult, ResultListItem } from "./types";
+import type { InputFile, Run, InfoBase, PanelConfig, FullResult, ResultListItem, CheckpointInfo } from "./types";
 
 /** Chama a API e devolve o JSON; erros HTTP viram `Error` com o `detail` da API. */
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -30,7 +30,11 @@ export interface RunParams {
   effort: string | null;
   max_parallel: number | null;
   split_above: number | null;
+  /** registros por chamada; null = o do settings.toml (reusar uma execução usa o valor dela) */
+  max_records_per_call?: number | null;
   redo: boolean;
+  /** any_model: reaproveita checkpoints de qualquer modelo; same_model: só do modelo escolhido; none: do zero */
+  reuse?: "any_model" | "same_model" | "none";
   simulated: string | null;
 }
 
@@ -45,6 +49,8 @@ export const api = {
     request<{ name: string }>(`/result-name?${bases.map((b) => `bases=${enc(b)}`).join("&")}${name ? `&name=${enc(name)}` : ""}`),
   upload: (name: string, contentBase64: string) => post<InputFile>("/bases/upload", { name, content_base64: contentBase64 }),
   start: (p: RunParams) => post<Run>("/runs", p),
+  checkpoints: (bases: string[], name?: string | null) =>
+    request<CheckpointInfo>(`/checkpoints?${bases.map((b) => `bases=${enc(b)}`).join("&")}${name ? `&name=${enc(name)}` : ""}`),
   run: (id: string) => request<Run>(`/runs/${enc(id)}`),
   current: () => request<Run | { status: "none" }>("/runs/current"),
   stop: (id: string) => post<Run>(`/runs/${enc(id)}/stop`),

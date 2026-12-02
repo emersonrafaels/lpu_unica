@@ -589,6 +589,16 @@ def convert(
     return [{"role": "system", "content": system}, {"role": "user", "content": content}]
 
 
+def _describe(exc: BaseException) -> str:
+    """'Tipo: mensagem (causa: Tipo: mensagem)': a causa de baixo nível (ex.: ReadTimeout, RemoteProtocolError) diz se
+    foi tempo esgotado, conexão derrubada pelo gateway ou falha de rede."""
+    text = f"{type(exc).__name__}: {exc}"
+    cause = exc.__cause__ or exc.__context__
+    if cause is not None and str(cause) and str(cause) not in str(exc):
+        text += f" (causa: {type(cause).__name__}: {str(cause)[:200]})"
+    return text
+
+
 def is_transient(exc: Exception) -> bool:
     """Erro que vale repetir: limite de taxa, 5xx, timeout ou conexão (por status ou nome da classe do SDK)."""
     for attr in ("status_code", "status", "http_status"):
@@ -646,6 +656,7 @@ class IaraProvider(Provider):
         self._clients: dict[str, Any] = {}
         self._lock = threading.Lock()  # chamadas em paralelo: um cliente por backend, criado uma vez só
         self._no_reasoning: set[str] = set()  # modelos que recusaram reasoning_effort/thinking: não enviamos de novo
+        self._no_timeout = False  # o SDK/IARA recusou o parâmetro timeout: não enviamos de novo
 
     # ------------------------------------------------------------------ clientes (um por backend)
     def client(self, backend: str) -> Any:
@@ -699,10 +710,14 @@ class IaraProvider(Provider):
             kwargs["reasoning_effort"] = req.effort
         if self.enable_polling:
             kwargs["enable_polling"] = True
+        timeout = req.timeout_s or self.timeout_s
+        if timeout and not self._no_timeout:
+            kwargs["timeout"] = timeout  # sem isso vale o padrão do SDK, que pode cortar respostas longas
         return kwargs
 
     def _create(self, client: Any, kwargs: dict[str, Any], task: str) -> Any:
-        """Chama a IARA repetindo erros transitórios com espera exponencial; esgotado, sinaliza contingência."""
+        """Chama a IARA repetindo erros transitórios com espera exponencial (≈5, 10, 20, 40 s, até 60 s), com um aviso
+        no log a cada tentativa; esgotadas, sinaliza erro transitório (o analisador divide o bloco ou usa a contingência)."""
         attempt = 0
         while True:
             try:
@@ -710,8 +725,14 @@ class IaraProvider(Provider):
             except ProviderError:
                 raise
             except Exception as e:
+                msg = str(e).lower()
+                if "timeout" in kwargs and "timeout" in msg and (isinstance(e, TypeError) or not is_transient(e)):
+                    # SDK (ou backend) que não aceita o parâmetro timeout: segue sem ele e lembra
+                    self._no_timeout = True
+                    event("iara_sem_timeout", logging.WARNING, task=task, erro=str(e)[:300])
+                    kwargs = {k: v for k, v in kwargs.items() if k != "timeout"}
+                    continue
                 if not is_transient(e):
-                    msg = str(e).lower()
                     if "reasoning_effort" in kwargs and ("reasoning" in msg or "thinking" in msg):
                         # Modelo/backend que não aceita reasoning_effort. Ex.: Claude no Bedrock, onde a IARA traduz o
                         # parâmetro em "thinking.type.enabled", que os modelos mais novos recusam (400). Segue sem ele e
@@ -720,12 +741,15 @@ class IaraProvider(Provider):
                         event("iara_sem_reasoning_effort", logging.WARNING, task=task, model=kwargs.get("model"), erro=str(e)[:300])
                         kwargs = {k: v for k, v in kwargs.items() if k != "reasoning_effort"}
                         continue
-                    raise ProviderError(f"[{task}] {type(e).__name__}: {e}") from e
+                    raise ProviderError(f"[{task}] {_describe(e)}") from e
                 if attempt >= self.max_retries:
                     raise ProviderError(
-                        f"[{task}] {type(e).__name__}: {e}", transient=True
+                        f"[{task}] {_describe(e)} — {attempt + 1} tentativas", transient=True
                     ) from e
-                time.sleep(min(30.0, 2**attempt) * (0.5 + random.random() / 2))
+                wait = min(60.0, 5.0 * 2**attempt) * (0.75 + random.random() / 2)
+                event("iara_retry", logging.WARNING, task=task, tentativa=f"{attempt + 1}/{self.max_retries + 1}",
+                      espera_s=round(wait), erro=_describe(e))
+                time.sleep(wait)
                 attempt += 1
 
     def generate(self, req: Request, output: type[T]) -> ProviderResponse[T]:

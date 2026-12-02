@@ -98,7 +98,7 @@ export function Gantt({ calls, now, active }: { calls: Call[]; now: number; acti
         {active && <line className="now" x1={x(now)} x2={x(now)} y1={top - 6} y2={H} />}
       </svg>
       <div className="legend">
-        {["queued", "running", "done", "failed", "interrupted"].map((s) => (
+        {["queued", "running", "done", "failed", "interrupted", ...["fallback", "skipped"].filter((s) => rows.some((c) => c.status === s))].map((s) => (
           <span className="legend-item" key={s}>
             <span className="dot" style={{ background: s === "queued" ? "var(--surface-3)" : CALL_STATUS[s].color }} />
             {s === "queued" ? "Esperando vaga (limite de chamadas simultâneas)" : CALL_STATUS[s].label}
