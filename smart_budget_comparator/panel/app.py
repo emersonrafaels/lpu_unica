@@ -73,6 +73,7 @@ class RunRequest(BaseModel):
     bases: list[str] = Field(default_factory=list, description="uma ou várias bases em data/, juntadas na análise")
     base: str | None = Field(default=None, description="compatibilidade: uma base só")
     name: str | None = Field(default=None, max_length=120, description="nome do resultado (sem o prefixo BASE_RESULTADO_MATCH_CONTEXTUAL_)")
+    case_name: str | None = Field(default=None, max_length=120, description="nome do case (projeto/obra) exibido no título do relatório")
     sheet: str | None = None
     model: str | None = Field(default=None, description='"provedor:modelo"; vazio = o do settings.toml (ou a IARA, se houver as chaves)')
     effort: str | None = None
@@ -84,6 +85,10 @@ class RunRequest(BaseModel):
     # "same_model" só os do modelo escolhido; "none" começa do zero (igual a redo)
     reuse: Literal["any_model", "same_model", "none"] = "same_model"
     simulated: str | None = None
+
+
+class CaseRequest(BaseModel):
+    case_name: str = Field(default="", max_length=120)
 
 
 class UploadRequest(BaseModel):
@@ -245,12 +250,12 @@ def create_app(web_dist: Path | None = WEB_DIST, warm_up: bool = True) -> FastAP
         params = {"model": f"simulado ({simulated.name})" if simulated else cfg.model, "effort": cfg.effort, "max_parallel": cfg.max_parallel,
                       "split_above": cfg.split_above, "max_records_per_call": cfg.max_records_per_call, "redo": redo,
                       "reuse": "none" if redo else body.reuse, "sheet": body.sheet or None,
-                      "base": " + ".join(_rel(b) for b in bases), "bases": [_rel(b) for b in bases], "name": output.name}
+                      "case_name": (body.case_name or "").strip(), "base": " + ".join(_rel(b) for b in bases), "bases": [_rel(b) for b in bases], "name": output.name}
         ex = Run(bases=bases, output=output, params=params)
 
         def work(e: Run) -> None:
             analyze(bases, output, cfg, body.sheet or None, simulated, redo=redo, progress=e.progress, name=name,
-                    reuse_other_models=body.reuse == "any_model")
+                    reuse_other_models=body.reuse == "any_model", case_name=(body.case_name or "").strip() or None)
 
         try:
             return runs.start(ex, work).snapshot()
@@ -330,6 +335,16 @@ def create_app(web_dist: Path | None = WEB_DIST, warm_up: bool = True) -> FastAP
         run = {k: prog.get(k) for k in ("duration_s", "api_calls", "cache_calls", "input_tokens", "output_tokens", "calls", "phase_list")}
         return {"id": id_, "name": analysis_name(analysis), "summary": summary(analysis),
                 "groups": [g.model_dump() for g in analysis.groups], "run": run}
+
+    @app.put("/api/results/{id_}/case")
+    def rename_case(id_: str, body: CaseRequest) -> dict[str, Any]:
+        """Define (ou troca) o nome do case de um resultado já gerado; o relatório HTML é regerado com o novo título."""
+        files = _result(id_)
+        analysis = load_analysis(files["json"])
+        analysis.case_name = body.case_name.strip()
+        files["json"].write_text(analysis.model_dump_json(indent=2), encoding="utf-8")
+        save_html(analysis, files["html"])
+        return {"id": id_, "case_name": analysis.case_name}
 
     @app.get("/api/results/{id_}/file/{kind}")
     def file_name(id_: str, kind: Literal["excel", "html", "json"], as_download: bool = True) -> FileResponse:

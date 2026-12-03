@@ -84,13 +84,14 @@ export function LabelWithInfo({ text, info }: { text: ReactNode; info?: ReactNod
  * Caixa explicativa recolhível ("Como ler…"). Fica aberta na primeira visita; o estado aberto/fechado é lembrado no
  * navegador por `id`.
  */
-export function InfoBox({ id, title, children }: { id: string; title: ReactNode; children: ReactNode }) {
+export function InfoBox({ id, title, children, defaultOpen = true }: { id: string; title: ReactNode; children: ReactNode; defaultOpen?: boolean }) {
   const key = `comparator-infobox-${id}`;
   const [isOpen, setAberta] = useState(() => {
     try {
-      return localStorage.getItem(key) !== "0";
+      const saved = localStorage.getItem(key);
+      return saved === null ? defaultOpen : saved !== "0";
     } catch {
-      return true;
+      return defaultOpen;
     }
   });
   const toggle = () => {
@@ -216,4 +217,48 @@ export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: s
       </Notice>
     );
   }
+}
+
+/** Stepper horizontal de um formulário em etapas: cada etapa mostra número (ou ✓), nome e selo; clicável para navegar. */
+export function Stepper(props: {
+  steps: { n: number; label: string; tone: "good" | "warning" | "neutral"; hint?: string }[];
+  current: number;
+  onSelect: (n: number) => void;
+}) {
+  return (
+    <ol className="hstepper" aria-label="Etapas">
+      {props.steps.map((st) => {
+        const done = st.tone === "good" && st.n !== props.current;
+        return (
+          <li key={st.n} className={`hstep${st.n === props.current ? " is-current" : ""}${done ? " is-done" : ""}${st.tone === "warning" ? " is-warn" : ""}`}>
+            <button type="button" onClick={() => props.onSelect(st.n)} aria-current={st.n === props.current ? "step" : undefined}>
+              <span className="step-num">{done ? "✓" : st.n}</span>
+              <span className="hstep-text">
+                <b>{st.label}</b>
+                {st.hint && <small>{st.hint}</small>}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Painel de uma etapa (fica montado mesmo oculto, para não perder o que foi lido da base). */
+export function StepCard(props: {
+  title: ReactNode;
+  status?: { tone: "good" | "warning" | "neutral"; text: string };
+  active: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <section className="card step-card" hidden={!props.active}>
+      <header className="step-card-head">
+        <h3>{props.title}</h3>
+        {props.status && <span className={`status-tag tone-${props.status.tone}`}>{props.status.text}</span>}
+      </header>
+      <div className="step-card-body stack">{props.children}</div>
+    </section>
+  );
 }

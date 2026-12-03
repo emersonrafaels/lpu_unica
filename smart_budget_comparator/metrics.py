@@ -146,6 +146,7 @@ def summary(analysis: ConsolidatedAnalysis, top: int = 15) -> dict[str, Any]:
     divergent = sorted((g for g in analysis.groups if g.max_min_diff_pct is not None), key=lambda g: -(g.max_min_diff_pct or 0))
     return {
         "name": analysis_name(analysis),
+        "case_name": getattr(analysis, "case_name", ""),
         "has_prices": analysis.has_prices,
         "source_files": analysis.source_files or [analysis.source_input],
         "base": analysis.source_input,

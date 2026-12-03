@@ -223,6 +223,8 @@ export interface Alert {
 
 export interface Summary {
   name: string;
+  /** nome do case (projeto/obra) informado ao executar; vazio se não houver */
+  case_name?: string;
   has_prices: boolean;
   source_files: string[];
   base: string;

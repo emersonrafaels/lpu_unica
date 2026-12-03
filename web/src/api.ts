@@ -25,6 +25,8 @@ export interface RunParams {
   bases: string[];
   /** nome do resultado, sem o prefixo BASE_RESULTADO_MATCH_CONTEXTUAL_ (vazio = derivado das bases) */
   name: string | null;
+  /** nome do case (projeto/obra) exibido no título do relatório e do painel */
+  case_name?: string | null;
   sheet: string | null;
   model: string | null;
   effort: string | null;
@@ -48,6 +50,7 @@ export const api = {
   resultName: (bases: string[], name?: string | null) =>
     request<{ name: string }>(`/result-name?${bases.map((b) => `bases=${enc(b)}`).join("&")}${name ? `&name=${enc(name)}` : ""}`),
   upload: (name: string, contentBase64: string) => post<InputFile>("/bases/upload", { name, content_base64: contentBase64 }),
+  setCase: (id: string, case_name: string) => request<{ id: string; case_name: string }>(`/results/${enc(id)}/case`, { method: "PUT", body: JSON.stringify({ case_name }) }),
   start: (p: RunParams) => post<Run>("/runs", p),
   checkpoints: (bases: string[], name?: string | null) =>
     request<CheckpointInfo>(`/checkpoints?${bases.map((b) => `bases=${enc(b)}`).join("&")}${name ? `&name=${enc(name)}` : ""}`),

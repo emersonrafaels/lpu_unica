@@ -99,11 +99,6 @@ export function App() {
             </div>
           </div>
           <div className="header-meta">
-            {config && (
-              <span className={`status-tag ${config.iara_active ? "tone-info" : "tone-neutral"}`} title="Modelo padrão das execuções">
-                {config.model}
-              </span>
-            )}
             <a className="btn btn-sm" href="/guide" target="_blank" rel="noreferrer" title="Documentação do produto e do fluxo de execução">
               📘 Guia
             </a>

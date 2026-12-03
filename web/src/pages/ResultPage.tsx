@@ -1,78 +1,81 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, useApi } from "../api";
-import { HBars, Stacked } from "../components/charts";
+import { HBars } from "../components/charts";
 import { DataTable, type Column } from "../components/DataTable";
 import { ExportButtons } from "../components/ExportButtons";
-import { ClassTag, Drawer, InfoBox, InfoTip, Kpi, Loading, Notice, LabelWithInfo } from "../components/ui";
+import { ClassTag, Drawer, Loading, Notice } from "../components/ui";
 import { usePanel } from "../context";
-import {
-  brl,
-  brlShort,
-  supplierColor,
-  dateTime,
-  duration,
-  num,
-  EQUIVALENCE_ORDER,
-  COVERAGE_ORDER,
-  COMPARABILITY_ORDER,
-  pct,
-  label,
-} from "../format";
+import { brl, brlShort, supplierColor, dateTime, num, EQUIVALENCE_ORDER, COVERAGE_ORDER, pct, label } from "../format";
 import type { Alert, Exclusive, Group, Opportunity, FullResult, PhaseSummary } from "../types";
 
-type Detail = "groups" | "opportunities" | "exclusives" | "review" | "alerts";
-type View = "exec" | "ds";
+type Detail = "opportunities" | "exclusives" | "alerts";
 
-/** Textos das dicas (ⓘ) da aba Resultado. */
-const TIPS = {
-  records: "Linhas lidas das propostas (todas as fornecedoras do escopo). Categorias e subtotais não viram serviços: são só conciliados.",
-  groups: "Cada grupo é um serviço: junta o item correspondente de cada fornecedor, mesmo com nome ou código diferente. É uma linha do comparativo.",
-  score: "Confiança da IA no agrupamento (0 a 100). É uma avaliação heurística, não uma probabilidade.",
-  exclusives: "Itens localizados em apenas uma proposta. Não é necessariamente omissão: veja a hipótese (incorporado em outro item, fora do escopo…).",
-  review: "Serviços com score abaixo do mínimo, classificação incerta, unidades diferentes ou contradições. Confirme antes de usar na negociação.",
-  excess:
-    "Soma de quanto cada fornecedor cobra acima do menor preço comparável do mesmo serviço (preço × quantidade do próprio fornecedor). É um teto de negociação, não economia garantida.",
-  analyzedValue: "Soma dos itens da proposta que entraram em serviços (sem categorias, subtotais e linhas de total).",
-  declared: "Total que a própria proposta declara (linha de total geral ou soma das categorias). Vazio quando alguma fase do escopo não traz total.",
-  diff: "Valor analisado menos o declarado. Diferente de zero indica erro de soma na proposta ou item fora dos grupos: veja os alertas.",
-  comparable: "Parcela do valor da proposta que está em serviços com preço efetivamente comparado com outro fornecedor.",
-  present: "Em quantos serviços do escopo o fornecedor tem pelo menos um item.",
-  lowestPrice: "Em quantos serviços comparáveis este fornecedor tem o menor preço.",
-  supplierExcess: "Quanto este fornecedor cobra acima do menor preço, somado em todos os serviços comparáveis do escopo.",
-  equivalence: "Quão parecidos são os itens de cada grupo, segundo a IA. Passe o mouse na legenda para ver cada classificação.",
-  coverage: "Em quantos fornecedores o serviço do grupo foi localizado.",
-  comparability: "Se dá para comparar os preços do grupo e de que forma (preço unitário, composição, após conversão ou com ressalvas).",
-  discipline: "Distribuição dos grupos por disciplina de engenharia (classificação feita pela IA).",
+const PAGE = 40;
+const EQ_COLOR: Record<string, string> = {
+  EQUIVALENTE: "#1f8a5f",
+  EQUIVALENCIA_COMPOSTA: "#5b4fc4",
+  PARCIALMENTE_EQUIVALENTE: "#c77d12",
+  POSSIVEL_EQUIVALENCIA: "#1f66d1",
+  NAO_EQUIVALENTE: "#c0392b",
 };
+const DISC_COLORS = ["#d9692e", "#1f66d1", "#1f8a5f", "#5b4fc4"];
 
 const GLOSSARY: [string, string][] = [
-  ["Serviço", "Um item de obra (ex.: concreto, pintura) com a linha correspondente de cada fornecedor lado a lado, mesmo que cada um use nome ou código diferente."],
-  ["Mesmo serviço confirmado", "A IA conferiu escopo, especificação e unidade e concluiu que os fornecedores estão cotando a mesma coisa."],
-  ["Preço comparado lado a lado", "Serviço confirmado em que os preços estão na mesma unidade (ou o total do conjunto de itens), então dá para dizer quem é mais barato."],
-  ["Potencial de negociação", "Quanto cada fornecedor cobra acima do menor preço oferecido para o mesmo serviço, somado. É o máximo que se pode negociar, não economia garantida."],
-  ["Conferência humana", "Serviço em que a IA ficou em dúvida. Alguém da equipe técnica deve confirmar antes da decisão."],
+  ["Grupo", "Um serviço: junta o item correspondente de cada fornecedor, mesmo com nome ou código diferente."],
+  ["Equivalência", "Quão parecidos são os itens do grupo, segundo a IA: equivalente, composta, parcial, possível ou não equivalente."],
+  ["Cobertura", "Em quantos fornecedores o serviço foi localizado (três, dois, apenas um ou indeterminada)."],
+  ["Comparabilidade", "Se dá para comparar os preços do grupo e de que forma (direta, por composição, após conversão ou com ressalvas)."],
+  ["Confiança", "Score de 0 a 100 do agrupamento. É uma avaliação heurística, não uma probabilidade."],
+  ["Revisão humana", "Grupo em que a IA ficou em dúvida; a equipe técnica deve confirmar antes de usar."],
+  ["Aproveitamento", "Parcela dos registros de entrada do fornecedor que entrou em grupos (o restante é categoria, subtotal ou total)."],
+  ["Potencial de negociação", "Quanto cada fornecedor cobra acima do menor preço oferecido para o mesmo serviço, somado. É um teto, não economia garantida."],
 ];
 
 const plural = (n: number, one: string, many: string) => `${num(n)} ${n === 1 ? one : many}`;
+const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const disc = (g: Group) => g.discipline || "Não classificado";
 
-/** Título de card com dica. */
-const Title = ({ text, info, mb }: { text: string; info: ReactNode; mb?: number }) => (
-  <h3 style={mb != null ? { marginBottom: mb } : undefined}>
-    <LabelWithInfo text={text} info={info} />
-  </h3>
-);
+interface Filters {
+  q: string;
+  ph: string;
+  di: string;
+  eq: string;
+  co: string;
+  rv: "" | "sim" | "nao";
+}
+const NO_FILTERS: Filters = { q: "", ph: "", di: "", eq: "", co: "", rv: "" };
+interface Row {
+  g: Group;
+  s: string;
+}
+const matches = ({ g, s }: Row, f: Filters) =>
+  (!f.q || s.includes(norm(f.q))) &&
+  (!f.ph || g.phase === f.ph) &&
+  (!f.di || disc(g) === f.di) &&
+  (!f.eq || g.equivalence_class === f.eq) &&
+  (!f.co || g.coverage_class === f.co) &&
+  (!f.rv || (f.rv === "sim") === g.needs_human_review);
 
-/** Aba Resultado: visão executiva e visão ciência de dados, filtradas pelo escopo (todas as fases ou uma fase). */
+function Sel(props: { value: string; onChange: (v: string) => void; first: string; options: [string, string][]; label: string }) {
+  return (
+    <select className="input rs-select" aria-label={props.label} value={props.value} onChange={(e) => props.onChange(e.target.value)}>
+      <option value="">{props.first}</option>
+      {props.options.map(([v, t]) => (
+        <option key={v} value={v}>
+          {t}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** Aba Resultado: "resultado consolidado das propostas" (cabeçalho com o nome do case, filtros fixos, visão executiva e explorador). */
 export function ResultPage() {
   const { resultId, openResult, goTo } = usePanel();
   const resultsList = useApi(() => api.results(), []);
   const id = resultId ?? resultsList.data?.[0]?.id ?? null;
   const [data, setData] = useState<FullResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [scopeKey, setScopeKey] = useState<string>("");
-  const [view, setView] = useState<View>("exec");
-  const [detail, setDetail] = useState<Detail>("groups");
-  const [openGroupItem, setOpenGroupItem] = useState<Group | null>(null);
 
   useEffect(() => {
     if (!id) return;
@@ -80,10 +83,7 @@ export function ResultPage() {
     setError(null);
     api
       .result(id)
-      .then((d) => {
-        setData(d);
-        setScopeKey((d.summary.scopes ?? d.summary.per_phase)[0]?.key ?? "");
-      })
+      .then(setData)
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
   }, [id]);
 
@@ -101,26 +101,6 @@ export function ResultPage() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h2>Resultado da comparação</h2>
-          <p>
-            A <b>visão executiva</b> resume quanto dá para negociar e quem tem a melhor proposta; a <b>visão ciência de dados</b> traz as classificações e
-            todas as tabelas de detalhe. O seletor de fase filtra todos os números da tela.
-          </p>
-        </div>
-        <label className="field" style={{ minWidth: 300 }}>
-          <LabelWithInfo text="Resultado" info="Cada base analisada gera um resultado BASE_RESULTADO_MATCH_CONTEXTUAL_<BASE>. Uma nova execução da mesma base o substitui." />
-          <select className="input" value={id} onChange={(e) => openResult(e.target.value)}>
-            {resultsList.data?.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name} · {dateTime(r.generated_at)}
-                {r.id !== r.name ? ` · pasta output/${r.id}` : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
       {error && <Notice kind="error">{error}</Notice>}
       {!data && !error && <Loading what="resultado" />}
       {data && !data.summary.scopes && (
@@ -128,293 +108,332 @@ export function ResultPage() {
       )}
       {data?.summary.scopes && (
         <ResultContent
+          key={data.id}
           data={data}
-          scopeKey={scopeKey}
-          setScopeKey={setScopeKey}
-          view={view}
-          setView={setView}
-          detail={detail}
-          setDetail={setDetail}
-          openGroup={(groupId) => setOpenGroupItem(data.groups.find((g) => g.comparison_group_id === groupId) ?? null)}
+          options={resultsList.data ?? []}
+          onOpenResult={openResult}
+          onCaseSaved={() => api.result(data.id).then(setData).catch(() => undefined)}
         />
       )}
-      {openGroupItem && data && <GroupDetail g={openGroupItem} suppliers={data.summary.suppliers} onClose={() => setOpenGroupItem(null)} />}
     </>
   );
 }
 
-function ResultContent(props: {
-  data: FullResult;
-  scopeKey: string;
-  setScopeKey: (k: string) => void;
-  view: View;
-  setView: (v: View) => void;
-  detail: Detail;
-  setDetail: (d: Detail) => void;
-  openGroup: (id: string) => void;
-}) {
-  const { data, view } = props;
-  const r = data.summary;
-  const sc = r.scopes.find((x) => x.key === props.scopeKey) ?? r.scopes[0];
-  const noPrices = !r.has_prices;
-  const suppliersWithoutPrice = [...new Set(r.per_phase.flatMap((x) => x.suppliers.filter((f) => !f.has_prices).map((f) => f.supplier)))];
-  const run = data.run;
-
-  return (
-    <>
-      <section className="card stack">
-        <div className="card-head" style={{ marginBottom: 0 }}>
-          <div>
-            <h3 className="mono" style={{ fontSize: 15 }}>
-              {data.name}
-            </h3>
-            <p>
-              {r.source_files.length > 1 ? `${r.source_files.length} bases (${r.source_files.join(", ")})` : `Base ${r.base}`} · gerado em {dateTime(r.generated_at)} · modelo {r.model} · fornecedores: {r.suppliers.join(", ")}
-              {run.duration_s != null && ` · execução em ${duration(run.duration_s)}`}
-            </p>
-          </div>
-          <div className="export-wrap">
-            <span className="export-label">Exportar</span>
-            <ExportButtons id={data.id} name={data.name} />
-          </div>
-        </div>
-      </section>
-
-      <div className="result-controls">
-        <div className="seg-toggle seg-lg seg-view" role="tablist" aria-label="Visão">
-          <button role="tab" aria-pressed={view === "exec"} onClick={() => props.setView("exec")} title="Resumo para decisão: potencial de negociação, ranking e pontos de atenção.">
-            Visão executiva
-          </button>
-          <button role="tab" aria-pressed={view === "ds"} onClick={() => props.setView("ds")} title="Classificações técnicas, distribuições e todas as tabelas de detalhe.">
-            Visão ciência de dados
-          </button>
-        </div>
-        {r.scopes.length > 1 && (
-          <div className="seg-toggle seg-lg" role="group" aria-label="Fase">
-            {r.scopes.map((s) => (
-              <button key={s.key} aria-pressed={s.key === sc.key} onClick={() => props.setScopeKey(s.key)} title={`Todos os números da tela passam a considerar: ${s.phase}.`}>
-                {s.phase}
-              </button>
-            ))}
-          </div>
-        )}
+/** Nome do case (título do relatório): lido do resultado e editável aqui; vale também para o HTML exportado. */
+function CaseName({ id, value, onSaved }: { id: string; value: string; onSaved: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(value);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => setText(value), [value]);
+  const save = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.setCase(id, text.trim());
+      setEditing(false);
+      onSaved();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (editing)
+    return (
+      <div className="rs-case-edit">
+        <input
+          className="input"
+          autoFocus
+          value={text}
+          maxLength={120}
+          placeholder="Nome do case (ex.: Esther Towers)"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void save();
+            if (e.key === "Escape") (setText(value), setEditing(false));
+          }}
+        />
+        <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => void save()}>
+          Salvar
+        </button>
+        <button className="btn btn-sm" onClick={() => (setText(value), setEditing(false))}>
+          Cancelar
+        </button>
+        {err && <span className="rs-err">{err}</span>}
       </div>
-
-      {noPrices && (
-        <Notice>
-          <span>
-            <b>Base sem preços: análise só técnica.</b> As propostas trazem quantidades, mas não valores. A análise mostra o que cada fornecedor cotou e onde
-            os escopos divergem; menor preço e negociação não se aplicam.
-          </span>
-        </Notice>
-      )}
-      {!noPrices && suppliersWithoutPrice.length > 0 && (
-        <Notice>
-          <span>
-            <b>Fornecedor(es) sem preços: {suppliersWithoutPrice.join(", ")}.</b> Entram na comparação técnica, mas não na de preços.
-          </span>
-        </Notice>
-      )}
-
-      {view === "exec" ? (
-        <ExecView data={data} sc={sc} openGroup={props.openGroup} goDetail={(d) => (props.setDetail(d), props.setView("ds"))} />
-      ) : (
-        <DataScienceView data={data} sc={sc} detail={props.detail} setDetail={props.setDetail} openGroup={props.openGroup} />
-      )}
-    </>
+    );
+  return (
+    <div className="rs-case">
+      {value ? <span className="rs-case-name">Case {value}</span> : <span className="rs-case-empty">Sem nome do case</span>}
+      <button type="button" className="rs-case-btn" onClick={() => setEditing(true)} title="Define o nome do case no título do painel e do relatório HTML">
+        {value ? "✎ editar" : "＋ dar nome ao case"}
+      </button>
+    </div>
   );
 }
 
-/* ------------------------------------------------------------------------------------------------ visão executiva */
-
-function ExecView({ data, sc, openGroup, goDetail }: { data: FullResult; sc: PhaseSummary; openGroup: (id: string) => void; goDetail: (d: Detail) => void }) {
+function ResultContent({
+  data,
+  options,
+  onOpenResult,
+  onCaseSaved,
+}: {
+  data: FullResult;
+  options: { id: string; name: string; generated_at: string }[];
+  onOpenResult: (id: string) => void;
+  onCaseSaved: () => void;
+}) {
   const r = data.summary;
   const hasPrices = r.has_prices;
-  const f = sc.funnel;
-  const nSup = r.suppliers.length;
-  const ops = r.opportunities.filter((o) => sc.phases.includes(o.phase));
-  const gap = sc.priciest_value != null && sc.cheapest_value != null ? sc.priciest_value - sc.cheapest_value : null;
+  const [f, setF] = useState<Filters>(NO_FILTERS);
+  const [e, setE] = useState<Filters>(NO_FILTERS);
+  const [page, setPage] = useState(0);
+  const [detail, setDetail] = useState<Detail>(hasPrices ? "opportunities" : "exclusives");
+  const [openGroupItem, setOpenGroupItem] = useState<Group | null>(null);
+  const [gloss, setGloss] = useState(false);
+  const shell = useRef<HTMLDivElement>(null);
 
-  let headline: ReactNode, lead: string;
-  if (hasPrices && sc.total_excess > 0) {
-    headline = (
-      <>
-        Até <em>{brlShort(sc.total_excess)}</em> em potencial de negociação
-      </>
-    );
-    lead = `É quanto se reduziria se cada fornecedor igualasse o menor preço oferecido nos ${plural(f.price_compared, "serviço comparado", "serviços comparados")} lado a lado. É um teto para a negociação, não uma economia garantida.`;
-  } else if (hasPrices) {
-    headline = (
-      <>
-        <em>{num(f.services)}</em> serviços comparados entre {num(nSup)} propostas
-      </>
-    );
-    lead = "Não foi encontrada diferença de preço nos serviços comparáveis deste escopo.";
-  } else {
-    headline = (
-      <>
-        <em>{num(f.services)}</em> serviços mapeados entre {num(nSup)} propostas
-      </>
-    );
-    lead = "Base sem preços: a análise mostra o que cada fornecedor cotou e onde os escopos divergem.";
-  }
+  // a barra de filtros gruda logo abaixo do cabeçalho do painel
+  useLayoutEffect(() => {
+    const header = document.querySelector<HTMLElement>(".app-header");
+    if (!header) return;
+    const set = () => shell.current?.style.setProperty("--hdr", `${header.offsetHeight}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(header);
+    return () => ro.disconnect();
+  }, []);
 
-  const steps: [number, string, string][] = [
-    [
-      f.services,
-      "serviços identificados",
-      `A IA leu ${plural(sc.records, "linha", "linhas")} das propostas e organizou os itens em serviços. Cada serviço junta o item correspondente de cada fornecedor, mesmo com nomes ou códigos diferentes.`,
-    ],
-    [f.multi_supplier, "cotados por mais de um fornecedor", `Os outros ${num(f.services - f.multi_supplier)} aparecem em uma única proposta.`],
-    [
-      f.same_service,
-      "confirmados como o mesmo serviço",
-      `Nos outros ${num(f.multi_supplier - f.same_service)}, há diferença de escopo, material ou especificação: não dá para dizer quem é mais barato sem conferir.`,
-    ],
+  const rows = useMemo<Row[]>(
+    () =>
+      data.groups.map((g) => ({
+        g,
+        s: norm([g.comparison_group_id, g.standard_description, disc(g), g.category, g.subcategory, g.phase, ...g.suppliers.flatMap((x) => x.original_descriptions)].join(" ")),
+      })),
+    [data.groups],
+  );
+  const disciplines = useMemo(() => [...new Set(data.groups.map(disc))].sort((a, b) => a.localeCompare(b, "pt-BR")), [data.groups]);
+  const rec = useMemo(() => rows.filter((x) => matches(x, f)), [rows, f]);
+  const explorer = useMemo(() => rec.filter((x) => matches(x, e)), [rec, e]);
+  const sc: PhaseSummary = r.scopes.find((x) => x.key === (f.ph || "all")) ?? r.scopes[0];
+  const multi = sc.phases.length > 1;
+  const inScope = (x: { phase: string }) => sc.phases.includes(x.phase);
+  const openGroup = (gid: string) => setOpenGroupItem(data.groups.find((g) => g.comparison_group_id === gid) ?? null);
+  const suppliersWithoutPrice = [...new Set(r.per_phase.flatMap((x) => x.suppliers.filter((s) => !s.has_prices).map((s) => s.supplier)))];
+
+  const stats = useMemo(() => {
+    const n = rec.length;
+    const c = (fn: (g: Group) => boolean) => rec.filter((x) => fn(x.g)).length;
+    return {
+      n,
+      eq: c((g) => g.equivalence_class === "EQUIVALENTE"),
+      neq: c((g) => g.equivalence_class === "NAO_EQUIVALENTE"),
+      tres: c((g) => g.coverage_class === "PRESENTE_NOS_TRES"),
+      cmp: c((g) => g.financial_comparability.startsWith("COMPARAVEL_")),
+      rv: c((g) => g.needs_human_review),
+    };
+  }, [rec]);
+  const share = (x: number) => (stats.n ? pct(x / stats.n, 0) : "—");
+  const eqCounts = useMemo(() => {
+    const m: Record<string, number> = {};
+    rec.forEach((x) => (m[x.g.equivalence_class] = (m[x.g.equivalence_class] ?? 0) + 1));
+    return Object.entries(m).sort((a, b) => b[1] - a[1]);
+  }, [rec]);
+  const discCounts = useMemo(() => {
+    const m: Record<string, number> = {};
+    rec.forEach((x) => (m[disc(x.g)] = (m[disc(x.g)] ?? 0) + 1));
+    return Object.entries(m).sort((a, b) => b[1] - a[1]);
+  }, [rec]);
+
+  const setFilter = (patch: Partial<Filters>) => (setF((p) => ({ ...p, ...patch })), setPage(0));
+  const setLocal = (patch: Partial<Filters>) => (setE((p) => ({ ...p, ...patch })), setPage(0));
+  const pages = Math.max(1, Math.ceil(explorer.length / PAGE));
+  const cur = Math.min(page, pages - 1);
+  const slice = explorer.slice(cur * PAGE, cur * PAGE + PAGE);
+  const eqOptions = EQUIVALENCE_ORDER.map((c): [string, string] => [c, label(c)]);
+  const coOptions = COVERAGE_ORDER.map((c): [string, string] => [c, label(c)]);
+  const rvOptions: [string, string][] = [
+    ["sim", "Revisão necessária"],
+    ["nao", "Sem revisão"],
   ];
-  if (hasPrices) steps.push([f.price_compared, "com preço comparado lado a lado", "Mesma unidade e mesmo escopo: é aqui que o menor preço e o potencial de negociação são calculados."]);
+  const phaseOptions = r.phases.map((p): [string, string] => [p, p]);
+  const discOptions = disciplines.map((d): [string, string] => [d, d]);
 
+  const ops = r.opportunities.filter(inScope);
+  const excl = r.exclusives.filter(inScope);
+  const alerts = r.alerts.filter(inScope);
+  const scopeDivs = Object.entries(r.model_scope_divergences)
+    .filter(([ph]) => sc.phases.includes(ph) || !r.phases.includes(ph))
+    .flatMap(([ph, ds]) => ds.map((d) => ({ ph, d })));
+  const kpis: [string, string, string][] = [
+    ["Grupos comparados", num(stats.n), stats.n === data.groups.length ? "Resultado consolidado" : "Recorte filtrado"],
+    ["Equivalentes", num(stats.eq), `${share(stats.eq)} do recorte`],
+    ["Não equivalentes", num(stats.neq), `${share(stats.neq)} do recorte`],
+    ["Cobertura nos três", num(stats.tres), `${share(stats.tres)} do recorte`],
+    ["Comparáveis", num(stats.cmp), `${share(stats.cmp)} com algum nível`],
+    ["Revisão humana", num(stats.rv), `${share(stats.rv)} do recorte`],
+  ];
   const priced = hasPrices && sc.suppliers.some((s) => s.has_prices);
-  const ranked = priced ? [...sc.suppliers].sort((a, b) => Number(!a.has_prices) - Number(!b.has_prices) || a.analyzed_value - b.analyzed_value) : sc.suppliers;
+  const ranked = priced ? sc.suppliers.filter((s) => s.has_prices).sort((a, b) => a.analyzed_value - b.analyzed_value) : [];
   const maxValue = Math.max(1, ...sc.suppliers.map((s) => s.analyzed_value));
 
   return (
-    <>
-      <section className="exec-hero">
-        <div className="eyebrow">Resultado · {sc.phase}</div>
-        <h2 className="headline">{headline}</h2>
-        <p className="lead">{lead}</p>
-        <div className="hstats">
-          {hasPrices && sc.cheapest_supplier && (
-            <div className="hstat">
-              <div className="hlabel">Proposta de menor valor</div>
-              <div className="hvalue">{brlShort(sc.cheapest_value)}</div>
-              <div className="hsub">{sc.cheapest_supplier}</div>
-            </div>
-          )}
-          {hasPrices && gap != null && sc.priciest_supplier && (
-            <div className="hstat">
-              <div className="hlabel">Diferença entre a menor e a maior</div>
-              <div className="hvalue">{brlShort(gap)}</div>
-              <div className="hsub">
-                {pct(sc.priciest_value ? gap / sc.priciest_value : null)} abaixo de {sc.priciest_supplier}
-              </div>
-            </div>
-          )}
-          <div className="hstat">
-            <div className="hlabel">Mesmo serviço confirmado</div>
-            <div className="hvalue">
-              {num(f.same_service)} <small>de {num(f.services)}</small>
-            </div>
-            <div className="hsub">serviços prontos para comparar</div>
-          </div>
-          <div className="hstat">
-            <div className="hlabel">Precisam de conferência</div>
-            <div className="hvalue">{num(sc.human_review)}</div>
-            <div className="hsub">serviços com dúvida técnica ou de valor</div>
+    <div className="rs" ref={shell}>
+      <header className="rs-hero">
+        <div className="rs-hero-text">
+          <div className="rs-kicker">Datacraft · Comparador inteligente de orçamentos</div>
+          <h2>Resultado consolidado das propostas</h2>
+          <CaseName id={data.id} value={r.case_name ?? ""} onSaved={onCaseSaved} />
+        </div>
+        <div className="rs-hero-meta">
+          <b>{r.source_files.length > 1 ? `${r.source_files.length} arquivos analisados` : r.source_files[0] ?? r.base}</b>
+          <div>Processado em {dateTime(r.generated_at)}</div>
+          {!hasPrices && <div>Base sem preços: análise exclusivamente técnica</div>}
+          {hasPrices && suppliersWithoutPrice.length > 0 && <div>Sem preços: {suppliersWithoutPrice.join(", ")}</div>}
+          <div className="rs-hero-tools">
+            <select className="input" aria-label="Resultado" value={data.id} onChange={(ev) => onOpenResult(ev.target.value)}>
+              {options.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name} · {dateTime(o.generated_at)}
+                </option>
+              ))}
+            </select>
+            <ExportButtons id={data.id} name={data.name} size="sm" />
           </div>
         </div>
-        <p className="power">
-          A IA leu <b>{num(sc.records)}</b> linhas de <b>{num(nSup)}</b> propostas, organizou <b>{num(f.services)}</b> serviços e confirmou{" "}
-          <b>{num(f.same_service)}</b> como o mesmo serviço entre fornecedores
-          {data.run.duration_s != null && (
-            <>
-              {" "}
-              — em <b>{duration(data.run.duration_s)}</b>
-            </>
-          )}
-          . Cada número é rastreável até a linha original da planilha.
+      </header>
+
+      <div className="rs-filters">
+        <label className="rs-search">
+          <span aria-hidden>⌕</span>
+          <input type="search" placeholder="Buscar grupo, serviço, disciplina ou item" aria-label="Buscar" value={f.q} onChange={(ev) => setFilter({ q: ev.target.value })} />
+        </label>
+        {r.phases.length > 1 && <Sel label="Fase" value={f.ph} onChange={(v) => setFilter({ ph: v })} first="Todas as fases" options={phaseOptions} />}
+        <Sel label="Disciplina" value={f.di} onChange={(v) => setFilter({ di: v })} first="Todas as disciplinas" options={discOptions} />
+        <Sel label="Equivalência" value={f.eq} onChange={(v) => setFilter({ eq: v })} first="Toda equivalência" options={eqOptions} />
+        <Sel label="Revisão" value={f.rv} onChange={(v) => setFilter({ rv: v as Filters["rv"] })} first="Toda revisão" options={rvOptions} />
+        <button type="button" className="btn rs-gloss" onClick={() => setGloss(true)}>
+          Glossário
+        </button>
+        <button type="button" className="btn" onClick={() => (setF(NO_FILTERS), setPage(0))}>
+          Limpar
+        </button>
+      </div>
+
+      <section className="rs-section">
+        <h3 className="rs-h">Visão executiva</h3>
+        <p className="rs-muted">
+          {num(stats.n)} grupos no recorte atual de {num(data.groups.length)} grupos analisados.
         </p>
+        <div className="rs-kpis">
+          {kpis.map(([l, v, s]) => (
+            <div className="rs-kpi" key={l}>
+              <div className="rs-kpi-l">{l}</div>
+              <div className="rs-kpi-v">{v}</div>
+              <div className="rs-kpi-s">{s}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="card">
+        <h3>Equivalência técnica dos grupos</h3>
+        {eqCounts.length ? (
+          <HBars items={eqCounts.map(([k, v]) => ({ label: label(k), value: v, color: EQ_COLOR[k] ?? "var(--neutral)" }))} fmt={(v) => num(v)} />
+        ) : (
+          <p className="muted small">Nenhum grupo neste recorte.</p>
+        )}
       </section>
 
       <div className="grid grid-2">
-        <div className="card">
-          <h3>Como a IA chegou ao resultado</h3>
-          <p className="small muted" style={{ marginBottom: 14 }}>
-            Leia de cima para baixo: cada número está contido no anterior.
-          </p>
-          <div className="funnel">
-            {steps.map(([n, t, d]) => (
-              <div className="fstep" key={t}>
-                <div className="fnum">{num(n)}</div>
-                <div>
-                  <div className="ftitle">{t}</div>
-                  <div className="ftrack">
-                    <span style={{ width: `${n ? Math.max((n / Math.max(f.services, 1)) * 100, 2) : 0}%` }} />
+        <section className="card">
+          <h3>Distribuição por disciplina</h3>
+          {discCounts.length ? (
+            <HBars items={discCounts.map(([k, v], i) => ({ label: k, value: v, color: DISC_COLORS[i % DISC_COLORS.length] }))} fmt={(v) => num(v)} />
+          ) : (
+            <p className="muted small">Nenhum grupo neste recorte.</p>
+          )}
+        </section>
+        <section className="card">
+          <h3>Indicadores por fornecedor</h3>
+          <div className="rs-sups">
+            {sc.suppliers.map((s) => (
+              <div className="rs-sup" key={s.supplier}>
+                <h4>
+                  <span className="rs-dot" style={{ background: supplierColor(r.suppliers, s.supplier) }} />
+                  {s.supplier}
+                </h4>
+                <dl>
+                  <div>
+                    <dt>Registros de entrada</dt>
+                    <dd>{num(s.input_records)}</dd>
                   </div>
-                  <div className="fdesc">{d}</div>
-                </div>
+                  <div>
+                    <dt>Registros agrupados</dt>
+                    <dd>{num(s.grouped_records)}</dd>
+                  </div>
+                  <div>
+                    <dt>Registros excluídos</dt>
+                    <dd>{num(s.excluded_records)}</dd>
+                  </div>
+                  <div>
+                    <dt>Aproveitamento</dt>
+                    <dd>{s.input_records ? pct(s.grouped_records / s.input_records, 0) : "—"}</dd>
+                  </div>
+                  {hasPrices && s.has_prices && (
+                    <>
+                      <div>
+                        <dt>Valor analisado</dt>
+                        <dd>{brlShort(s.analyzed_value)}</dd>
+                      </div>
+                      <div>
+                        <dt>Menor preço em</dt>
+                        <dd>{plural(s.lowest_price_count, "grupo", "grupos")}</dd>
+                      </div>
+                    </>
+                  )}
+                </dl>
               </div>
             ))}
           </div>
-        </div>
-        <div className="card">
-          <h3>Pontos de atenção</h3>
-          <p className="small muted" style={{ marginBottom: 14 }}>
-            Clique para ver a lista na visão ciência de dados.
-          </p>
-          <div className="atiles">
-            <button type="button" className="atile tone-warning" onClick={() => goDetail("review")}>
-              <span className="anum">{num(sc.human_review)}</span>
-              <span>
-                <span className="atitle">precisam de conferência</span>
-                <span className="adesc">Serviços em que a IA não teve certeza (descrição vaga, unidade diferente, escopo parcial). Confirme antes de negociar.</span>
-              </span>
-            </button>
-            <button type="button" className="atile tone-critical" onClick={() => goDetail("exclusives")}>
-              <span className="anum">{num(sc.exclusives)}</span>
-              <span>
-                <span className="atitle">itens em uma só proposta</span>
-                <span className="adesc">Não é necessariamente esquecimento: o serviço pode estar embutido em outro item do concorrente ou fora do escopo.</span>
-              </span>
-            </button>
-            {hasPrices && (
-              <button type="button" className="atile tone-neutral" onClick={() => goDetail("alerts")}>
-                <span className="anum">{num(sc.alerts)}</span>
-                <span>
-                  <span className="atitle">alertas de soma</span>
-                  <span className="adesc">Totais declarados na proposta que não batem com a soma dos itens, ou subtotais divergentes.</span>
-                </span>
-              </button>
-            )}
-          </div>
-        </div>
+        </section>
       </div>
 
-      <section className="card">
-        <h3>{priced ? "Ranking das propostas" : "O que cada fornecedor cotou"}</h3>
-        <p className="small muted" style={{ marginBottom: 14 }}>
-          {priced
-            ? "Valor dos itens analisados de cada proposta, do menor para o maior. Escopos diferentes (itens em uma só proposta) também mudam o total."
-            : "Quantidade de itens e presença de cada fornecedor nos serviços."}
-        </p>
-        <div className="rank-cards">
-          {ranked.map((s, i) => (
-            <div key={s.supplier} className="rank-card" style={{ ["--c" as string]: supplierColor(r.suppliers, s.supplier) }}>
-              <div className="row">
-                {priced && <span className="rank">{i + 1}º</span>}
-                <b>{s.supplier}</b>
-                {priced && s.supplier === sc.cheapest_supplier && <span className="status-tag tone-good">menor valor</span>}
-              </div>
-              {priced && s.has_prices ? (
-                <>
-                  <div className="rank-value">{brl(s.analyzed_value)}</div>
-                  <div className="rank-track">
-                    <span style={{ width: `${(s.analyzed_value / maxValue) * 100}%` }} />
-                  </div>
-                </>
-              ) : (
-                <div className="rank-value">
-                  {num(s.grouped_records)} <small>itens cotados</small>
+      {hasPrices && sc.total_excess > 0 && (
+        <section className="rs-price-hero">
+          <div>Potencial de negociação</div>
+          <div className="rs-price-big">
+            Até <b>{brlShort(sc.total_excess)}</b>
+          </div>
+          <p>
+            Quanto se reduziria se cada fornecedor igualasse o menor preço nos {plural(sc.funnel.price_compared, "serviço comparado", "serviços comparados")} lado a lado. É um teto
+            para a negociação, não uma economia garantida.
+          </p>
+        </section>
+      )}
+      {ranked.length > 0 && (
+        <section className="card">
+          <h3>Ranking das propostas</h3>
+          <p className="small muted" style={{ marginBottom: 14 }}>
+            Valor dos itens analisados de cada proposta, do menor para o maior.
+          </p>
+          <div className="rank-cards">
+            {ranked.map((s, i) => (
+              <div key={s.supplier} className="rank-card" style={{ ["--c" as string]: supplierColor(r.suppliers, s.supplier) }}>
+                <div className="row">
+                  <span className="rank">{i + 1}º</span>
+                  <b>{s.supplier}</b>
+                  {s.supplier === sc.cheapest_supplier && <span className="status-tag tone-good">menor valor</span>}
                 </div>
-              )}
-              <ul>
-                {priced && s.has_prices && (
+                <div className="rank-value">{brl(s.analyzed_value)}</div>
+                <div className="rank-track">
+                  <span style={{ width: `${(s.analyzed_value / maxValue) * 100}%` }} />
+                </div>
+                <ul>
                   <li>
-                    Mais barato em <b>{num(s.lowest_price_count)}</b> de {plural(f.price_compared, "serviço comparado", "serviços comparados")}
+                    Mais barato em <b>{num(s.lowest_price_count)}</b> de {plural(sc.funnel.price_compared, "serviço comparado", "serviços comparados")}
                   </li>
-                )}
-                {priced && s.has_prices && (
                   <li>
                     {s.excess_over_lowest ? (
                       <>
@@ -424,19 +443,12 @@ function ExecView({ data, sc, openGroup, goDetail }: { data: FullResult; sc: Pha
                       "Não cobra acima do menor preço em nenhum serviço comparado"
                     )}
                   </li>
-                )}
-                <li>
-                  Presente em <b>{num(s.groups_present)}</b> de {num(sc.groups)} serviços
-                </li>
-                <li>
-                  <b>{num(s.exclusives)}</b> {s.exclusives === 1 ? "item" : "itens"} só nesta proposta
-                </li>
-              </ul>
-            </div>
-          ))}
-        </div>
-      </section>
-
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       {hasPrices && ops.length > 0 && (
         <section className="card">
           <h3>Maiores oportunidades de negociação</h3>
@@ -459,218 +471,162 @@ function ExecView({ data, sc, openGroup, goDetail }: { data: FullResult; sc: Pha
         </section>
       )}
 
-      <details className="card glossary">
-        <summary>Glossário: o que significa cada termo</summary>
-        <dl>
-          {GLOSSARY.map(([t, d]) => (
-            <div key={t}>
-              <dt>{t}</dt>
-              <dd>{d}</dd>
-            </div>
-          ))}
-        </dl>
-      </details>
-    </>
-  );
-}
-
-/* ------------------------------------------------------------------------------------------------ visão ciência de dados */
-
-/** Caixa "Como ler" da visão técnica (recolhível; lembra se foi fechada). */
-function HowToRead() {
-  return (
-    <InfoBox id="resultado-como-ler" title="Como ler a visão ciência de dados">
-      <p>
-        O <b>Match Contextual</b> agrupa os itens dos fornecedores que representam o mesmo serviço, pelo contexto técnico (descrição, especificação,
-        unidade, hierarquia), e não pelo código ou texto exato. Preços e quantidades vêm sempre da base original: o modelo só agrupa.
-      </p>
-      <dl>
-        <dt>Equivalência</dt>
-        <dd>
-          <span className="status-tag tone-good">verde</span> confirmada · <span className="status-tag tone-warning">âmbar</span> parcial ou incerta ·{" "}
-          <span className="status-tag tone-neutral">cinza</span> sem correspondente.
-        </dd>
-        <dt>Menor preço</dt>
-        <dd>Só é apontado (em verde) em grupos equivalentes com a mesma base de comparação: preço unitário na mesma unidade ou valor total da composição.</dd>
-        <dt>Excedente</dt>
-        <dd>Quanto um fornecedor cobra acima do menor preço do grupo. Use para priorizar a negociação.</dd>
-        <dt>Exportar</dt>
-        <dd>
-          <b>HTML</b> é o relatório para os stakeholders (as duas visões e o seletor de fase, em um arquivo); <b>Excel</b> tem as 7 abas com fórmulas;{" "}
-          <b>Abrir</b> mostra o HTML numa aba (Ctrl+P salva em PDF); <b>JSON</b> são os dados completos.
-        </dd>
-      </dl>
-    </InfoBox>
-  );
-}
-
-function DataScienceView(props: { data: FullResult; sc: PhaseSummary; detail: Detail; setDetail: (d: Detail) => void; openGroup: (id: string) => void }) {
-  const { data, sc, detail } = props;
-  const r = data.summary;
-  const noPrices = !r.has_prices;
-  const suppliers = r.suppliers;
-  const multi = sc.phases.length > 1;
-  const inScope = (x: { phase: string }) => sc.phases.includes(x.phase);
-  const groups = data.groups.filter(inScope);
-  const ops = r.opportunities.filter(inScope);
-  const excl = r.exclusives.filter(inScope);
-  const review = r.human_review.filter(inScope);
-  const alerts = r.alerts.filter(inScope);
-  const run = data.run;
-  const scopeDivs = Object.entries(r.model_scope_divergences).filter(([f]) => sc.phases.includes(f) || !r.phases.includes(f));
-  const supplierRow = (lbl: string, info: string, value: ReactNode, color?: string) => (
-    <>
-      <dt>
-        {lbl}
-        <InfoTip label={lbl}>{info}</InfoTip>
-      </dt>
-      <dd style={color ? { color } : undefined}>{value}</dd>
-    </>
-  );
-
-  return (
-    <>
-      <HowToRead />
-      <div className="kpis kpis-6">
-        <Kpi label="Linhas lidas" info={TIPS.records} value={num(sc.records)} sub={`${num(sc.grouped_records)} entraram em grupos`} />
-        <Kpi label="Grupos (serviços)" info={TIPS.groups} value={num(sc.groups)} sub={`${num(sc.compared_groups)} com preço comparado`} />
-        <Kpi label="Confiança média da IA" info={TIPS.score} value={num(sc.avg_score, 1)} sub="score de 0 a 100 por grupo" />
-        <Kpi label="Conferência humana" info={TIPS.review} value={num(sc.human_review)} sub={`${pct(sc.groups ? sc.human_review / sc.groups : null)} dos grupos`} />
-        <Kpi label="Itens exclusivos" info={TIPS.exclusives} value={num(sc.exclusives)} sub={`${num(sc.alerts)} alertas de conciliação`} />
-        {noPrices ? (
-          <Kpi label="Excedente sobre o menor preço" info={TIPS.excess} value="—" sub="base sem preços: não se aplica" />
-        ) : (
-          <Kpi label="Excedente sobre o menor preço" info={TIPS.excess} value={brlShort(sc.total_excess)} sub={plural(sc.opportunities_count, "par fornecedor × grupo", "pares fornecedor × grupo")} highlight />
-        )}
-      </div>
-
-      <div className="supplier-cards">
-        {sc.suppliers.map((f) => (
-          <div key={f.supplier} className="supplier-card" style={{ ["--c" as string]: supplierColor(suppliers, f.supplier) }}>
-            <h4>
-              <span>{f.supplier}</span>
-              {sc.cheapest_supplier === f.supplier && <span className="status-tag tone-good">menor valor</span>}
-            </h4>
-            {f.has_prices ? (
-              <div className="big" title={TIPS.analyzedValue}>
-                {brl(f.analyzed_value)}
-              </div>
-            ) : (
-              <div className="big">
-                {num(f.grouped_records)} <span className="small muted">itens comparados · sem preços</span>
-              </div>
-            )}
-            <dl>
-              {f.has_prices && supplierRow("Total declarado", TIPS.declared, brl(f.declared_total))}
-              {f.has_prices && supplierRow("Analisado − declarado", TIPS.diff, brl(f.declared_diff), f.declared_diff ? "var(--critical)" : undefined)}
-              {f.has_prices && supplierRow("% financeiramente comparável", TIPS.comparable, pct(f.comparable_pct))}
-              {supplierRow("Grupos em que está presente", TIPS.present, num(f.groups_present))}
-              {supplierRow("Vezes com o menor preço", TIPS.lowestPrice, num(f.lowest_price_count))}
-              {supplierRow("Itens exclusivos", TIPS.exclusives, num(f.exclusives))}
-              {f.has_prices && supplierRow("Excedente sobre o menor preço", TIPS.supplierExcess, brl(f.excess_over_lowest))}
-            </dl>
-          </div>
-        ))}
-      </div>
-
-      <div className="grid grid-2">
-        <div className="card stack">
+      <section className="card rs-explorer">
+        <div className="rs-ex-head">
           <div>
-            <Title text="Equivalência técnica" info={TIPS.equivalence} mb={8} />
-            <Stacked counts={sc.per_equivalence} order={EQUIVALENCE_ORDER} />
+            <h3>Explorador dos grupos comparados</h3>
+            <p className="rs-muted">{num(explorer.length)} grupos encontrados</p>
           </div>
-          <div>
-            <Title text="Cobertura entre fornecedores" info={TIPS.coverage} mb={8} />
-            <Stacked counts={sc.per_coverage} order={COVERAGE_ORDER} />
-          </div>
-          <div>
-            <Title text="Comparabilidade financeira" info={TIPS.comparability} mb={8} />
-            <Stacked counts={sc.per_comparability} order={COMPARABILITY_ORDER} />
-          </div>
+          <button type="button" className="btn" onClick={() => window.print()}>
+            Imprimir visão
+          </button>
         </div>
-        <div className="card">
-          <div className="card-head">
-            <Title text="Grupos por disciplina" info={TIPS.discipline} />
-          </div>
-          <HBars items={Object.entries(sc.per_discipline).map(([d, n]) => ({ label: d, value: n, color: "var(--accent)" }))} fmt={(v) => num(v)} />
+        <div className="rs-ex-filters">
+          <label className="rs-search">
+            <span aria-hidden>⌕</span>
+            <input type="search" placeholder="Buscar por nome do item (filtro em tempo real)" aria-label="Buscar item" value={e.q} onChange={(ev) => setLocal({ q: ev.target.value })} />
+          </label>
+          {r.phases.length > 1 && <Sel label="Fase" value={e.ph} onChange={(v) => setLocal({ ph: v })} first="Todas as fases" options={phaseOptions} />}
+          <Sel label="Disciplina" value={e.di} onChange={(v) => setLocal({ di: v })} first="Todas as disciplinas" options={discOptions} />
+          <Sel label="Equivalência" value={e.eq} onChange={(v) => setLocal({ eq: v })} first="Toda equivalência" options={eqOptions} />
+          <Sel label="Cobertura" value={e.co} onChange={(v) => setLocal({ co: v })} first="Toda cobertura" options={coOptions} />
+          <Sel label="Revisão" value={e.rv} onChange={(v) => setLocal({ rv: v as Filters["rv"] })} first="Toda revisão" options={rvOptions} />
+          <button type="button" className="btn" onClick={() => (setE(NO_FILTERS), setPage(0))}>
+            Limpar filtros
+          </button>
         </div>
-      </div>
+        <div className="rs-table">
+          <table>
+            <thead>
+              <tr>
+                <th>Grupo</th>
+                <th>Descrição padronizada</th>
+                <th>Disciplina</th>
+                <th>Equivalência</th>
+                <th>Cobertura</th>
+                <th>Comparabilidade</th>
+                <th>Confiança</th>
+                <th>Revisão</th>
+              </tr>
+            </thead>
+            <tbody>
+              {slice.map(({ g }) => (
+                <tr key={g.comparison_group_id} className="clickable" onClick={() => setOpenGroupItem(g)} title="Ver os itens originais deste grupo">
+                  <td>
+                    <span className="mono rs-gid">{g.comparison_group_id}</span>
+                  </td>
+                  <td>
+                    <div className="cell-strong">{g.standard_description}</div>
+                    <div className="cell-sub">{[g.category || g.subcategory, g.phase].filter(Boolean).join(" · ")}</div>
+                  </td>
+                  <td>{disc(g)}</td>
+                  <td>
+                    <ClassTag code={g.equivalence_class} />
+                  </td>
+                  <td>
+                    <ClassTag code={g.coverage_class} />
+                  </td>
+                  <td>
+                    <ClassTag code={g.financial_comparability} />
+                  </td>
+                  <td className="rs-score">{num(g.confidence_score)}%</td>
+                  <td>{g.needs_human_review ? <span className="status-tag tone-critical">Necessária</span> : <span className="status-tag tone-neutral">Dispensada</span>}</td>
+                </tr>
+              ))}
+              {slice.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="muted" style={{ padding: 20 }}>
+                    Nenhum grupo com esses filtros.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <div className="rs-pager">
+          <span className="rs-muted">
+            Página {cur + 1} de {pages}
+          </span>
+          <button type="button" className="btn" disabled={cur === 0} onClick={() => setPage(cur - 1)}>
+            Anterior
+          </button>
+          <button type="button" className="btn" disabled={cur >= pages - 1} onClick={() => setPage(cur + 1)}>
+            Próxima
+          </button>
+        </div>
+      </section>
 
       <section className="card stack">
         <div className="seg-toggle" role="tablist" aria-label="Detalhe">
           {(
             [
-              ["groups", `Grupos (${groups.length})`, "Todos os grupos do escopo. Clique numa linha para ver os itens originais."],
-              ["opportunities", `Oportunidades (${ops.length})`, "Fornecedores acima do menor preço comparável, ordenados pelo excedente."],
-              ["exclusives", `Exclusivos (${excl.length})`, TIPS.exclusives],
-              ["review", `Conferência humana (${review.length})`, TIPS.review],
-              ["alerts", `Alertas (${alerts.length})`, "Verificações automáticas: totais declarados que não batem, subtotais divergentes, ids inválidos devolvidos pelo modelo."],
+              ...(hasPrices ? ([["opportunities", `Oportunidades (${ops.length})`, "Fornecedores acima do menor preço comparável, ordenados pelo excedente."]] as [Detail, string, string][]) : []),
+              ["exclusives", `Itens exclusivos (${excl.length})`, "Itens localizados em apenas uma proposta. Não é necessariamente omissão: veja a hipótese."],
+              ["alerts", `Alertas de conciliação (${alerts.length})`, "Totais declarados que não batem, subtotais divergentes, ids inválidos devolvidos pelo modelo."],
             ] as [Detail, string, string][]
           ).map(([v, t, tip]) => (
-            <button key={v} role="tab" aria-pressed={detail === v} onClick={() => props.setDetail(v)} title={tip}>
+            <button key={v} role="tab" aria-pressed={detail === v} onClick={() => setDetail(v)} title={tip}>
               {t}
             </button>
           ))}
         </div>
-        {detail === "groups" && <GroupsTable groups={groups} suppliers={suppliers} open={props.openGroup} showPhase={multi} />}
-        {detail === "opportunities" && <OpportunitiesTable rows={ops} open={props.openGroup} showPhase={multi} />}
-        {detail === "exclusives" && <ExclusivesTable rows={excl} open={props.openGroup} showPhase={multi} />}
-        {detail === "review" && (
-          <DataTable
-            rows={review}
-            rowKey={(x) => x.group_id}
-            onRowClick={(x) => props.openGroup(x.group_id)}
-            empty="Nenhum grupo exige conferência neste escopo."
-            columns={withPhase<FullResult["summary"]["human_review"][number]>(multi, [
-              { key: "g", label: "Grupo", value: (x) => x.group_id, render: (x) => <span className="mono small">{x.group_id}</span> },
-              { key: "d", label: "Serviço", className: "col-larga", value: (x) => x.description, render: (x) => x.description },
-              { key: "c", label: "Classificação", filter: "select", value: (x) => label(x.classification), render: (x) => <ClassTag code={x.classification} /> },
-              { key: "s", label: "Score", className: "num", info: TIPS.score, value: (x) => x.score, render: (x) => num(x.score) },
-              { key: "m", label: "Motivos", value: (x) => x.reasons.join(" "), render: (x) => <span className="small">{x.reasons.join(" · ")}</span> },
-            ])}
-          />
-        )}
+        {detail === "opportunities" && hasPrices && <OpportunitiesTable rows={ops} open={openGroup} showPhase={multi} />}
+        {detail === "exclusives" && <ExclusivesTable rows={excl} open={openGroup} showPhase={multi} />}
         {detail === "alerts" && <AlertsTable rows={alerts} showPhase={multi} />}
       </section>
 
-      {scopeDivs.some(([, d]) => d.length) && (
+      <div className="grid grid-2">
         <section className="card">
-          <div className="card-head">
-            <Title
-              text="Principais divergências de escopo"
-              info="Diferenças relevantes de escopo entre as propostas apontadas pela IA ao analisar a fase (ex.: um fornecedor inclui um serviço que os outros não)."
-            />
-          </div>
-          <ul className="search-list">
-            {scopeDivs.flatMap(([f, ds]) =>
-              ds.map((d, i) => (
-                <li key={f + i}>
-                  {multi && <b>{f}: </b>}
-                  {d}
+          <h3>Principais divergências de escopo</h3>
+          {scopeDivs.length ? (
+            <ol className="rs-notes rs-numbered">
+              {scopeDivs.map((x, i) => (
+                <li key={x.ph + i}>
+                  {r.phases.length > 1 && <b>{x.ph}: </b>}
+                  {x.d}
                 </li>
-              )),
+              ))}
+            </ol>
+          ) : (
+            <p className="muted small">Nenhuma divergência de escopo apontada pela IA.</p>
+          )}
+        </section>
+        <section className="card">
+          <h3>Limitações e alertas da análise</h3>
+          <ul className="rs-notes">
+            {r.limitations.map((l, i) => (
+              <li key={i}>{l}</li>
+            ))}
+            {alerts.length > 0 && (
+              <li>
+                <b>{plural(alerts.length, "alerta de conciliação", "alertas de conciliação")}:</b> {alerts.slice(0, 5).map((a) => a.description).join(" · ")}
+                {alerts.length > 5 && "…"}
+              </li>
+            )}
+            {data.run.api_calls != null && (
+              <li className="rs-run">
+                Execução: {num(data.run.api_calls)} chamadas à API, {num(data.run.cache_calls)} de checkpoint
+                {data.run.input_tokens != null && ` · ${num(data.run.input_tokens)} tokens de entrada, ${num(data.run.output_tokens)} de saída`}
+              </li>
             )}
           </ul>
         </section>
-      )}
+      </div>
 
-      <details className="card">
-        <summary>Limitações da análise e dados da execução</summary>
-        <ul className="search-list" style={{ marginTop: 10 }}>
-          {r.limitations.map((l, i) => (
-            <li key={i} className="small">
-              {l}
-            </li>
-          ))}
-          {run.api_calls != null && (
-            <li className="small muted">
-              Execução: {num(run.api_calls)} chamadas à API, {num(run.cache_calls)} de checkpoint
-              {run.input_tokens != null && ` · ${num(run.input_tokens)} tokens de entrada, ${num(run.output_tokens)} de saída`}
-            </li>
-          )}
-        </ul>
-      </details>
-    </>
+      {gloss && (
+        <Drawer title={<h3>Glossário</h3>} onClose={() => setGloss(false)}>
+          <dl className="rs-gloss-list">
+            {GLOSSARY.map(([t, d]) => (
+              <div key={t}>
+                <dt>{t}</dt>
+                <dd>{d}</dd>
+              </div>
+            ))}
+          </dl>
+        </Drawer>
+      )}
+      {openGroupItem && <GroupDetail g={openGroupItem} suppliers={r.suppliers} onClose={() => setOpenGroupItem(null)} />}
+    </div>
   );
 }
 
@@ -678,89 +634,6 @@ function DataScienceView(props: { data: FullResult; sc: PhaseSummary; detail: De
 function withPhase<T extends { phase: string }>(show: boolean, cols: Column<T>[]): Column<T>[] {
   if (!show) return cols;
   return [{ key: "phase", label: "Fase", filter: "select", value: (x) => x.phase, render: (x) => <span className="small">{x.phase}</span> }, ...cols];
-}
-
-/** Valor do fornecedor na base de comparação do grupo. */
-function valueInGroup(g: Group, supplier: string): number | null {
-  const f = g.suppliers.find((x) => x.supplier_name === supplier);
-  if (!f || f.coverage_status !== "PRESENTE") return null;
-  return g.comparison_basis === "PRECO_UNITARIO" ? (f.unit_prices[0] ?? null) : f.composition_total;
-}
-
-function GroupsTable({ groups, suppliers, open, showPhase }: { groups: Group[]; suppliers: string[]; open: (id: string) => void; showPhase: boolean }) {
-  const columns = useMemo<Column<Group>[]>(
-    () => withPhase<Group>(showPhase, [
-      { key: "id", label: "Grupo", value: (g) => g.comparison_group_id, render: (g) => <span className="mono small">{g.comparison_group_id}</span> },
-      { key: "discipline", label: "Disciplina", filter: "select", className: "col-media", value: (g) => g.discipline, render: (g) => <span className="small">{g.discipline}</span> },
-      {
-        key: "desc",
-        label: "Serviço",
-        className: "col-larga",
-        value: (g) => g.standard_description,
-        render: (g) => (
-          <div>
-            <div className="cell-strong">{g.standard_description}</div>
-            <div className="cell-sub">{[g.category, g.subcategory].filter(Boolean).join(" / ")}</div>
-          </div>
-        ),
-      },
-      {
-        key: "equivalence",
-        label: "Equivalência",
-        filter: "select",
-        info: "Classificação técnica do grupo pelo Match Contextual.",
-        value: (g) => label(g.equivalence_class),
-        render: (g) => <ClassTag code={g.equivalence_class} />,
-      },
-      {
-        key: "coverage",
-        label: "Cobertura",
-        filter: "select",
-        info: "Em quantos fornecedores o serviço do grupo foi localizado.",
-        value: (g) => label(g.coverage_class),
-        render: (g) => <ClassTag code={g.coverage_class} />,
-      },
-      ...suppliers.map<Column<Group>>((f) => ({
-        key: `f-${f}`,
-        label: f,
-        className: "num",
-        info: "Preço unitário (comparação direta) ou valor total da composição; o menor preço aparece em verde.",
-        value: (g) => valueInGroup(g, f),
-        render: (g) => {
-          const v = valueInGroup(g, f);
-          const present = g.suppliers.some((x) => x.supplier_name === f && x.coverage_status === "PRESENTE");
-          if (!present) return <span className="muted small">não localizado</span>;
-          return <span className={g.lowest_price_supplier === f ? "lowest-price" : ""}>{brl(v)}</span>;
-        },
-      })),
-      {
-        key: "diff",
-        label: "Maior × menor",
-        info: "Quanto o maior preço do grupo supera o menor, em porcentagem. Só em grupos com preço comparado.",
-        className: "num",
-        value: (g) => g.max_min_diff_pct,
-        render: (g) => pct(g.max_min_diff_pct),
-      },
-      {
-        key: "score",
-        label: "Score",
-        className: "num",
-        info: "Confiança do Match Contextual no agrupamento (0 a 100). É uma avaliação heurística, não uma probabilidade.",
-        value: (g) => g.confidence_score,
-        render: (g) => num(g.confidence_score),
-      },
-      {
-        key: "val",
-        label: "Validação",
-        info: "Grupos que precisam de revisão humana antes do uso. Clique na linha para ver os motivos.",
-        filter: "select",
-        value: (g) => (g.needs_human_review ? "Sim" : "Não"),
-        render: (g) => (g.needs_human_review ? <span className="status-tag tone-warning">validar</span> : <span className="muted small">—</span>),
-      },
-    ]),
-    [suppliers, showPhase],
-  );
-  return <DataTable rows={groups} columns={columns} rowKey={(g) => g.comparison_group_id} onRowClick={(g) => open(g.comparison_group_id)} label="Grupos comparativos" />;
 }
 
 function OpportunitiesTable({ rows, open, showPhase }: { rows: Opportunity[]; open: (id: string) => void; showPhase: boolean }) {

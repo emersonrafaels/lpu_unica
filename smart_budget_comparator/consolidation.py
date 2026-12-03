@@ -364,7 +364,7 @@ class Consolidator:
             total_sum = sum(f.composition_total or 0 for g in self.groups if g.phase == t.phase for f in g.suppliers if f.supplier_name == t.supplier)
             assert abs(total_sum - t.grouped_value) < 0.05, f"conciliação {t.phase}/{t.supplier}: {total_sum} × {t.grouped_value}"
 
-    def result(self, source_input: str, model: str, result_name: str = "", file_list: list[str] | None = None) -> ConsolidatedAnalysis:
+    def result(self, source_input: str, model: str, result_name: str = "", file_list: list[str] | None = None, case_name: str = "") -> ConsolidatedAnalysis:
         self.verify()
         has_prices = any(r.unit_price is not None or r.total_price is not None for r in self.all_records)
         no_price = [f for f in self.suppliers
@@ -381,6 +381,7 @@ class Consolidator:
             suppliers=self.suppliers, phases=self.phases, groups=self.groups, traceability=self.traceability,
             totals=self.totals, alerts=self.alerts, model_scope_divergences=self.model_divergences,
             limitations=limitations, result_name=result_name, source_files=file_list or [], has_prices=has_prices,
+            case_name=case_name,
         )
 
 

@@ -77,6 +77,9 @@ svg.flow .box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
 svg.flow .box.code { fill: var(--accent-soft); stroke: var(--accent); }
 svg.flow .box.model { fill: var(--model-soft); stroke: var(--model); }
 svg.flow .box.ckpt { fill: var(--ok-soft); stroke: var(--ok); }
+svg.flow .box.fb { fill: var(--warn-soft); stroke: var(--warn); }
+svg.flow .box.skip { fill: var(--bad-soft); stroke: var(--bad); }
+svg.flow .edge.plain { marker-end: none; }
 svg.flow .group { fill: none; stroke: var(--muted); stroke-dasharray: 6 5; stroke-width: 1.2; }
 svg.flow .grouptitle { font-size: 11.5px; font-weight: 700; letter-spacing: .06em; fill: var(--muted); }
 svg.flow .edge { stroke: var(--muted); stroke-width: 1.5; fill: none; marker-end: url(#seta); }
@@ -290,11 +293,13 @@ dialog.tm .more { margin-top: 14px; font-size: 14px; }
     <li><a href="#etapas">Etapa por etapa</a></li>
     <li><a href="#paralelo">Paralelismo</a></li>
     <li><a href="#checkpoints">Checkpoints e retomada</a></li>
+    <li><a href="#contingencia">Falhas e contingências</a></li>
     <li class="grp">Parte 3 · Operação</li>
     <li><a href="#uso">Como executar</a></li>
     <li><a href="#entrada">Base de entrada</a></li>
     <li><a href="#config">Configuração</a></li>
     <li><a href="#codigo">Estrutura do código</a></li>
+    <li><a href="#novidades">Novidades desta versão</a></li>
   </ol>
 </nav>
 
@@ -827,7 +832,8 @@ dialog.tm .more { margin-top: 14px; font-size: 14px; }
   <div class="panel">
     <h4>Por chamada · <code>cache_llm/</code></h4>
     <p>Cada resposta do modelo é gravada assim que chega, com escrita atômica (arquivo temporário + renomeação), então
-      nunca fica pela metade. A chave inclui modelo, prompt, effort e conteúdo enviado.</p>
+      nunca fica pela metade. A chave inclui provedor, modelo, effort, prompt e conteúdo enviado. Cada arquivo também guarda a
+      <b>chave do conteúdo</b> (prompt + registros + schema, sem o modelo), que permite reaproveitá-lo com outro modelo.</p>
   </div>
   <div class="panel">
     <h4>Por fase · <code>checkpoints/</code></h4>
@@ -837,12 +843,34 @@ dialog.tm .more { margin-top: 14px; font-size: 14px; }
 <h3>O que acontece numa falha</h3>
 <ol>
   <li>A chamada que falhou é registrada em <code>progress.json</code>; as demais continuam até o fim e ficam salvas.</li>
-  <li>O programa termina com <b>código 2</b> e indica o que faltou.</li>
-  <li>Na nova execução, as chamadas concluídas vêm do checkpoint e só a que falhou vai ao modelo.</li>
+  <li>Antes de desistir, a chamada passa pelas <a href="#contingencia">contingências</a>: novas tentativas, divisão do bloco e
+    agrupamento sem LLM. Se alguma delas resolver, a execução termina normalmente (código 0), com um aviso nas limitações do resultado.</li>
+  <li>Só <b>interrupção pelo usuário</b> ou erro inesperado terminam com <b>código 2</b>; aí a nova execução retoma do checkpoint.</li>
+  <li>O que veio da contingência <b>não é gravado no cache</b>: rodar de novo tenta a IA outra vez só nesses blocos.</li>
 </ol>
+<h3>Trocar de modelo sem perder o que foi feito</h3>
+<p>A chave de cada chamada inclui o modelo. Por isso, trocar Opus por Sonnet, por padrão, <b>não encontra</b> os checkpoints do outro
+  modelo e refaz tudo (nada é apagado: voltar ao modelo anterior retoma dele). Antes de executar, o painel mostra quantas chamadas
+  estão salvas por modelo e pergunta o que reaproveitar:</p>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Escolha</th><th>O que acontece</th></tr></thead>
+  <tbody>
+    <tr><td><b>Reaproveitar tudo, de qualquer modelo</b> <span class="tag code">padrão do painel</span></td><td>o modelo escolhido só faz as chamadas que faltam; as demais vêm dos checkpoints de qualquer modelo que tenha recebido <i>exatamente</i> o mesmo conteúdo</td></tr>
+    <tr><td><b>Só do modelo escolhido</b> <span class="tag code">padrão da linha de comando</span></td><td>chamadas feitas por outros modelos são refeitas</td></tr>
+    <tr><td><b>Começar do zero</b></td><td>equivale a <code>--redo</code>: ignora tudo e refaz (com custo)</td></tr>
+  </tbody>
+</table>
+</div>
+<p>O painel também lista o <b>histórico de execuções</b> da pasta (modelo, status, chamadas feitas e vindas do checkpoint). O botão
+  <i>Reusar</i> aplica a mesma divisão em partes daquela execução (registros por chamada e divisão por disciplina), para que os
+  pedaços batam com o que está salvo. Na linha de comando: <code>--reuse-any-model</code>. Checkpoints gravados antes desta versão
+  (sem a chave do conteúdo) também são reconhecidos, conferindo a chave com os modelos já usados na pasta.</p>
 <h3>Quando o checkpoint deixa de valer</h3>
 <ul>
-  <li>Mudou o prompt, o modelo, o effort ou os registros de uma fase → só as chamadas afetadas são refeitas.</li>
+  <li>Mudou o prompt, o effort ou os registros de uma fase → só as chamadas afetadas são refeitas. Mudou o modelo → refaz, a menos
+    que você escolha reaproveitar os de outros modelos.</li>
+  <li>Mudou <code>llm.max_records_per_call</code> ou <code>llm.split_above</code> → a divisão das disciplinas muda e as partes são refeitas.</li>
   <li><code>--redo</code> ignora todos os checkpoints e chama o modelo de novo (os novos resultados são salvos).</li>
   <li><code>cache = false</code> no <code>settings.toml</code> desliga o reaproveitamento.</li>
 </ul>
@@ -866,9 +894,163 @@ output/BASE_RESULTADO_MATCH_CONTEXTUAL_&lt;BASE&gt;/<br>
 ├── BASE_RESULTADO_MATCH_CONTEXTUAL_&lt;BASE&gt;.html <span class="d"> — relatório para stakeholders</span><br>
 ├── BASE_RESULTADO_MATCH_CONTEXTUAL_&lt;BASE&gt;.json <span class="d"> — análise completa (gera o Excel e o HTML)</span><br>
 ├── progress.json <span class="d"> — andamento da execução</span><br>
+├── runs.json <span class="d"> — histórico de execuções (modelo, status, chamadas, duração)</span><br>
 ├── checkpoints/ <span class="d"> — resultado de cada fase</span><br>
 └── cache_llm/ <span class="d"> — cada chamada ao modelo</span>
 </div>
+</section>
+
+<section id="contingencia">
+<h2>Falhas e contingências na chamada ao modelo</h2>
+<div class="aud"><span>Engenharia</span><span>Operação</span></div>
+<p>Uma queda de conexão, um limite de taxa ou uma resposta cortada <b>não derrubam mais a fase</b>. Cada chamada de equivalência passa
+  por uma cadeia de contingência, da mais barata e fiel à mais conservadora; a execução sempre chega ao fim e o que não foi resolvido pela IA
+  fica marcado para conferência humana.</p>
+
+<figure>
+<div class="scroll">
+<svg class="flow" viewBox="0 0 760 980" role="img" aria-labelledby="ct-title ct-desc">
+  <title id="ct-title">Arquitetura da chamada ao modelo, com novas tentativas e contingências</title>
+  <desc id="ct-desc">Cada bloco de registros consulta o checkpoint; se não houver, chama o provedor com novas tentativas. Se falhar,
+    o bloco é dividido ao meio e cada metade recomeça. Se ainda falhar, agrupa por embeddings bge-m3 sem LLM; se isso não estiver
+    disponível, os registros seguem como não classificados. Todos os caminhos chegam à consolidação.</desc>
+
+  <rect class="box code" x="170" y="20" width="360" height="50" rx="10"/>
+  <text class="t" x="350" y="43" text-anchor="middle">Bloco de registros</text>
+  <text class="s" x="350" y="60" text-anchor="middle">uma disciplina (ou a fase inteira, se for pequena)</text>
+  <line class="edge" x1="350" y1="70" x2="350" y2="100"/>
+
+  <rect class="box ckpt" x="170" y="100" width="360" height="64" rx="10"/>
+  <text class="t" x="350" y="124" text-anchor="middle">1 · Já existe checkpoint?</text>
+  <text class="s" x="350" y="142" text-anchor="middle">cache_llm/ do mesmo modelo, ou de outro modelo com o</text>
+  <text class="s" x="350" y="157" text-anchor="middle">mesmo conteúdo (se você escolheu reaproveitar)</text>
+  <line class="edge" x1="530" y1="132" x2="580" y2="132"/>
+  <text class="lbl" x="555" y="124" text-anchor="middle">sim</text>
+  <rect class="box ckpt" x="580" y="104" width="160" height="56" rx="10"/>
+  <text class="t" x="660" y="128" text-anchor="middle">Reaproveita</text>
+  <text class="s" x="660" y="146" text-anchor="middle">sem custo, sem chamada</text>
+  <line class="edge" x1="350" y1="164" x2="350" y2="196"/>
+  <text class="lbl" x="362" y="185">não</text>
+
+  <rect class="box model" x="170" y="196" width="360" height="84" rx="10"/>
+  <text class="t" x="350" y="220" text-anchor="middle">2 · Chamada ao provedor</text>
+  <text class="s" x="350" y="238" text-anchor="middle">até max_parallel ao mesmo tempo (semáforo)</text>
+  <text class="s" x="350" y="253" text-anchor="middle">anthropic · iara · openai · google</text>
+  <text class="s" x="350" y="268" text-anchor="middle">novas tentativas: IARA ≈ 5, 10, 20, 40 s</text>
+  <line class="edge" x1="530" y1="238" x2="580" y2="238"/>
+  <text class="lbl" x="555" y="230" text-anchor="middle">ok</text>
+  <rect class="box ckpt" x="580" y="206" width="160" height="64" rx="10"/>
+  <text class="t" x="660" y="233" text-anchor="middle">Salva em cache_llm/</text>
+  <text class="s" x="660" y="251" text-anchor="middle">e segue</text>
+  <line class="edge" x1="350" y1="280" x2="350" y2="312"/>
+  <text class="lbl" x="362" y="301">tentativas esgotadas ou resposta cortada</text>
+
+  <rect class="box fb" x="170" y="312" width="360" height="64" rx="10"/>
+  <text class="t" x="350" y="336" text-anchor="middle">3 · Divide o bloco ao meio</text>
+  <text class="s" x="350" y="354" text-anchor="middle">duas chamadas menores, cada uma repete o passo 1</text>
+  <text class="s" x="350" y="369" text-anchor="middle">recursivo, até 20 registros (MIN_SPLIT)</text>
+  <path class="edge dash" d="M170,344 L120,344 L120,132 L168,132"/>
+  <text class="lbl" x="112" y="228" text-anchor="end">cada metade</text>
+  <text class="lbl" x="112" y="243" text-anchor="end">volta ao</text>
+  <text class="lbl" x="112" y="258" text-anchor="end">passo 1</text>
+  <line class="edge" x1="350" y1="376" x2="350" y2="408"/>
+  <text class="lbl" x="362" y="397">ainda falha, ou erro sem conserto</text>
+
+  <rect class="box fb" x="170" y="408" width="360" height="84" rx="10"/>
+  <text class="t" x="350" y="432" text-anchor="middle">4 · Contingência sem LLM</text>
+  <text class="s" x="350" y="450" text-anchor="middle">embeddings bge-m3 rodando localmente</text>
+  <text class="s" x="350" y="465" text-anchor="middle">pares mais parecidos entre fornecedores (≥ 0,80)</text>
+  <text class="s" x="350" y="480" text-anchor="middle">no máximo 1 item por fornecedor em cada grupo</text>
+  <line class="edge" x1="530" y1="450" x2="580" y2="450"/>
+  <text class="lbl" x="555" y="442" text-anchor="middle">ok</text>
+  <rect class="box fb" x="580" y="408" width="160" height="84" rx="10"/>
+  <text class="t" x="660" y="430" text-anchor="middle">Possível equivalência</text>
+  <text class="s" x="660" y="448" text-anchor="middle">conferência humana</text>
+  <text class="s" x="660" y="463" text-anchor="middle">preço não comparado</text>
+  <text class="s" x="660" y="478" text-anchor="middle">não vai ao cache</text>
+  <line class="edge" x1="350" y1="492" x2="350" y2="524"/>
+  <text class="lbl" x="362" y="513">modelo ausente ou com erro</text>
+
+  <rect class="box skip" x="170" y="524" width="360" height="64" rx="10"/>
+  <text class="t" x="350" y="548" text-anchor="middle">5 · Segue em frente</text>
+  <text class="s" x="350" y="566" text-anchor="middle">o bloco fica vazio: os registros viram “não classificado”</text>
+  <text class="s" x="350" y="581" text-anchor="middle">com alerta e conferência humana; a execução continua</text>
+  <line class="edge" x1="350" y1="588" x2="350" y2="640"/>
+
+  <!-- todos os caminhos chegam à consolidação -->
+  <line class="edge plain" x1="740" y1="132" x2="752" y2="132"/>
+  <line class="edge plain" x1="740" y1="238" x2="752" y2="238"/>
+  <line class="edge plain" x1="740" y1="450" x2="752" y2="450"/>
+  <path class="edge" d="M752,132 L752,668 L532,668"/>
+
+  <rect class="box code" x="170" y="640" width="360" height="56" rx="10"/>
+  <text class="t" x="350" y="664" text-anchor="middle">Consolidação determinística</text>
+  <text class="s" x="350" y="682" text-anchor="middle">valores vêm da base · menor preço só em grupos confirmados</text>
+  <line class="edge" x1="350" y1="696" x2="350" y2="728"/>
+
+  <rect class="box code" x="170" y="728" width="360" height="70" rx="10"/>
+  <text class="t" x="350" y="752" text-anchor="middle">Resultado e histórico</text>
+  <text class="s" x="350" y="770" text-anchor="middle">limitação “Contingência: N blocos…” no relatório e no Excel</text>
+  <text class="s" x="350" y="785" text-anchor="middle">progress.json (andamento) · runs.json (histórico de execuções)</text>
+
+  <!-- etapa 1 do modo dividido -->
+  <rect class="group" x="30" y="830" width="700" height="130" rx="14"/>
+  <text class="grouptitle" x="52" y="852">ETAPA 1 DO MODO DIVIDIDO — CLASSIFICAÇÃO POR DISCIPLINA</text>
+  <rect class="box model" x="50" y="868" width="290" height="64" rx="10"/>
+  <text class="t" x="195" y="892" text-anchor="middle">Classificação por disciplina</text>
+  <text class="s" x="195" y="910" text-anchor="middle">lotes de 300 registros em paralelo</text>
+  <line class="edge" x1="340" y1="900" x2="420" y2="900"/>
+  <text class="lbl" x="380" y="892" text-anchor="middle">falhou</text>
+  <rect class="box fb" x="420" y="868" width="290" height="64" rx="10"/>
+  <text class="t" x="565" y="892" text-anchor="middle">Contingência: hierarquia</text>
+  <text class="s" x="565" y="910" text-anchor="middle">disciplina = 1º nível da hierarquia da proposta</text>
+  <text class="s" x="565" y="924" text-anchor="middle">(ou “Não classificado”)</text>
+</svg>
+</div>
+<div class="legend">
+  <span><i style="background:var(--accent-soft);border-color:var(--accent)"></i>Python (determinístico)</span>
+  <span><i style="background:var(--model-soft);border-color:var(--model)"></i>Chamada ao modelo</span>
+  <span><i style="background:var(--ok-soft);border-color:var(--ok)"></i>Checkpoint</span>
+  <span><i style="background:var(--warn-soft);border-color:var(--warn)"></i>Contingência</span>
+  <span><i style="background:var(--bad-soft);border-color:var(--bad)"></i>Segue sem classificar</span>
+</div>
+<figcaption>Cada bloco percorre esta cadeia de forma independente: a falha de uma disciplina não afeta as outras. As linhas à direita
+  mostram que todos os caminhos terminam na mesma consolidação.</figcaption>
+</figure>
+
+<h3>As camadas, uma a uma</h3>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Camada</th><th>Quando entra</th><th>O que faz</th><th>Fica salvo?</th></tr></thead>
+  <tbody>
+    <tr><td><b>1 · Checkpoint</b></td><td>sempre, antes de chamar</td><td>reaproveita a resposta salva (do mesmo modelo, ou de outro, se escolhido)</td><td>já está</td></tr>
+    <tr><td><b>2 · Novas tentativas</b></td><td>conexão caiu, limite de taxa (429), erro 5xx, tempo esgotado</td><td>espera crescente (IARA: ≈ 5, 10, 20 e 40 s, com variação) e registra <code>iara_retry</code> no log; o limite de tempo (<code>timeout_s</code>) agora é enviado ao SDK</td><td>sim, se der certo</td></tr>
+    <tr><td><b>3 · Divisão</b></td><td>tentativas esgotadas ou resposta cortada no limite de tokens</td><td>divide o bloco ao meio e repete tudo para cada metade, até 20 registros; chamadas menores são mais curtas e caem menos</td><td>sim, cada metade com checkpoint próprio</td></tr>
+    <tr><td><b>4 · Embeddings (sem LLM)</b></td><td>a divisão não resolveu</td><td>agrupa por similaridade semântica com o bge-m3; sempre “possível equivalência”, com conferência humana, e <b>nunca compara preço</b></td><td><b>não</b>: rodar de novo tenta a IA de novo</td></tr>
+    <tr><td><b>5 · Segue em frente</b></td><td>modelo de embeddings ausente ou com erro</td><td>o bloco fica vazio e os registros entram como “não classificado”, com alerta e conferência humana</td><td><b>não</b></td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>Como habilitar o bge-m3</h3>
+<p>O agrupamento sem LLM é opcional. Sem ele, a camada 4 é pulada e a execução cai na camada 5 (nada trava). Para habilitar:</p>
+<pre><code>pip install sentence-transformers
+python scripts/download_bge_m3.py            <span class="c"># baixa para models/bge-m3/ (cerca de 2,3 GB, fora do git)</span>
+python scripts/download_bge_m3.py --check    <span class="c"># opcional: baixa e testa uma similaridade de exemplo</span></code></pre>
+<p>Com <code>[fallback].model = "BAAI/bge-m3"</code> (padrão), a pasta <code>models/bge-m3/</code> é usada automaticamente, sem acessar a
+  internet. Em rede corporativa com o huggingface.co bloqueado, aponte <code>HF_ENDPOINT</code> para o espelho interno ou copie a pasta
+  baixada em outra máquina. A pasta <code>models/</code> está no <code>.gitignore</code>.</p>
+
+<h3>O que você vê no resultado</h3>
+<ul>
+  <li>Nas <b>limitações</b> (relatório HTML, Excel e aba Resultado): “Contingência: N bloco(s) com M registros agrupados sem LLM…”.</li>
+  <li>Nos <b>grupos</b>: a justificativa informa “Agrupado por similaridade semântica (bge-m3, sem LLM)”, a equivalência é “possível” e o
+    grupo aparece na conferência humana.</li>
+  <li>Na <b>linha do tempo</b> do painel: status “Sem IA (contingência)” ou “Pulada (não classificada)” na chamada afetada, e o
+    detalhe em <code>progress.json</code> (<code>fallbacks</code>) e no histórico <code>runs.json</code>.</li>
+</ul>
+<div class="callout warn"><p><b>Execução concluída com contingência não é execução sem ressalvas.</b> Revise os grupos marcados e, se
+  possível, rode o mesmo comando de novo: só os blocos afetados voltam à IA (o restante vem do cache).</p></div>
 </section>
 
 <div class="part o" id="parte-3">
@@ -892,6 +1074,7 @@ python main.py data/propostas.xlsx                   <span class="c"># analisa e
 python main.py data/propostas.xlsx --sheet Base --open
 python main.py data/propostas.xlsx --model anthropic:claude-sonnet-5-5 --parallel 4
 python main.py data/propostas.xlsx --redo         <span class="c"># ignora os checkpoints</span>
+python main.py data/propostas.xlsx --model anthropic:claude-sonnet-5-5 --reuse-any-model   <span class="c"># aproveita o que outro modelo já fez</span>
 python main.py --excel output/BASE_RESULTADO_MATCH_CONTEXTUAL_PROPOSTAS/BASE_RESULTADO_MATCH_CONTEXTUAL_PROPOSTAS.json   <span class="c"># só regenera o Excel e o HTML</span>
 python main.py data/base_ficticia.csv --simulated data/respostas_simuladas.json  <span class="c"># sem API</span>
 python main.py --test-connection                       <span class="c"># 1 chamada mínima: valida chaves e modelo</span>
@@ -907,6 +1090,7 @@ python main.py --panel                               <span class="c"># painel we
     <tr><td><code>--model</code></td><td><code>provedor:modelo</code>: anthropic, openai, google ou iara</td></tr>
     <tr><td><code>--parallel N</code></td><td>máximo de chamadas simultâneas ao modelo</td></tr>
     <tr><td><code>--redo</code></td><td>ignora os checkpoints e chama o modelo de novo</td></tr>
+    <tr><td><code>--reuse-any-model</code></td><td>reaproveita checkpoints de outros modelos com o mesmo conteúdo; o modelo atual só faz o que falta</td></tr>
     <tr><td><code>--simulated JSON</code></td><td>usa respostas prontas em vez do modelo (testes, demonstração)</td></tr>
     <tr><td><code>--excel JSON</code></td><td>só regenera o Excel e o HTML a partir do JSON de um resultado</td></tr>
     <tr><td><code>--open</code></td><td>abre o Excel ao terminar (Windows)</td></tr>
@@ -921,12 +1105,14 @@ python main.py --panel                               <span class="c"># painel we
 <p><code>python main.py --panel</code> abre o painel em <code>http://127.0.0.1:8000</code>. Ele roda exatamente o mesmo fluxo
   desta página e tem três abas:</p>
 <ul>
-  <li><b>Executar</b>: base (ou envio de uma nova), aba, provedor e modelo, effort e paralelismo. A execução é
-    acompanhada ao vivo: etapas, uma ficha por fase, a linha do tempo de cada chamada (fila, execução, checkpoint, falha),
-    tokens e log. <i>Interromper</i> mantém o que já foi concluído nos checkpoints.</li>
-  <li><b>Resultado</b>: indicadores, um cartão por fornecedor, gráficos de equivalência e cobertura, e tabelas
-    filtráveis de grupos, oportunidades, exclusivos, validação humana e alertas. Exporta o <b>relatório HTML</b> (um
-    arquivo único para os stakeholders), o Excel e o JSON.</li>
+  <li><b>Executar</b>: base (ou envio de uma nova), aba, provedor e modelo, effort, paralelismo e registros por chamada. Antes de
+    executar, mostra os <b>checkpoints por modelo</b> e o <b>histórico de execuções</b> (com o botão <i>Reusar</i>) e pergunta o que
+    reaproveitar. A execução é acompanhada ao vivo: etapas, uma ficha por fase, a linha do tempo de cada chamada (fila, execução,
+    checkpoint, contingência, falha), tokens e log. <i>Interromper</i> mantém o que já foi concluído nos checkpoints.</li>
+  <li><b>Resultado</b>: duas visões, a <b>executiva</b> (potencial de negociação, funil de comparação, ranking das propostas, pontos de
+    atenção) e a de <b>ciência de dados</b> (distribuições e tabelas filtráveis), com um seletor <b>Todas as fases | Fase 1 | Fase 2</b>
+    que filtra todos os números da tela. Exporta o <b>relatório HTML</b> (as mesmas duas visões e o seletor, em um arquivo único para
+    os stakeholders), o Excel e o JSON.</li>
   <li><b>Histórico</b>: todos os resultados em <code>output/</code>, inclusive os gerados pelo terminal.</li>
 </ul>
 
@@ -944,7 +1130,7 @@ python main.py --panel                               <span class="c"># painel we
   <tbody>
     <tr><td><code>0</code></td><td>Concluído; Excel verificado</td><td>—</td></tr>
     <tr><td><code>1</code></td><td>O Excel foi gerado, mas a verificação encontrou problema</td><td>ver a lista impressa no terminal</td></tr>
-    <tr><td><code>2</code></td><td>Execução incompleta: alguma chamada falhou</td><td>rodar o mesmo comando de novo, que retoma do checkpoint</td></tr>
+    <tr><td><code>2</code></td><td>Execução incompleta: interrompida pelo usuário ou erro inesperado (falhas de chamada são tratadas pelas <a href="#contingencia">contingências</a> e não geram este código)</td><td>rodar o mesmo comando de novo, que retoma do checkpoint</td></tr>
   </tbody>
 </table>
 </div>
@@ -999,11 +1185,14 @@ python main.py --panel                               <span class="c"># painel we
     <tr><td><code>llm.model</code></td><td>anthropic:claude-opus-5-5</td><td>provedor e modelo</td></tr>
     <tr><td><code>llm.effort</code></td><td>high</td><td><code>medium</code> responde mais rápido</td></tr>
     <tr><td><code>llm.max_tokens</code></td><td>64000</td><td>limite de saída por chamada</td></tr>
-    <tr><td><code>llm.timeout_s</code> / <code>max_retries</code></td><td>900 / 4</td><td>limite de tempo e tentativas por chamada</td></tr>
+    <tr><td><code>llm.timeout_s</code> / <code>max_retries</code></td><td>900 / 4</td><td>limite de tempo (também enviado ao SDK da IARA) e tentativas por chamada</td></tr>
     <tr><td><code>llm.split_above</code></td><td>80</td><td>acima deste número de registros, a fase é dividida por disciplina</td></tr>
     <tr><td><code>llm.max_parallel</code></td><td>6</td><td>chamadas simultâneas ao provedor</td></tr>
-    <tr><td><code>llm.max_records_per_call</code></td><td>260</td><td>teto por chamada; disciplinas maiores são divididas em partes</td></tr>
+    <tr><td><code>llm.max_records_per_call</code></td><td>260</td><td>teto por chamada; disciplinas maiores são divididas em partes. Mudar o valor muda a divisão e invalida os checkpoints dessas partes</td></tr>
     <tr><td><code>llm.cache</code></td><td>true</td><td>reaproveita checkpoints</td></tr>
+    <tr><td><code>fallback.enabled</code></td><td>true</td><td>liga a contingência por embeddings (camada 4)</td></tr>
+    <tr><td><code>fallback.model</code></td><td>BAAI/bge-m3</td><td>nome no Hugging Face ou pasta local; se <code>models/bge-m3/</code> existir, é usada sem internet</td></tr>
+    <tr><td><code>fallback.threshold</code></td><td>0.80</td><td>similaridade mínima (0 a 1) para agrupar dois itens de fornecedores diferentes</td></tr>
     <tr><td><code>analysis.min_score_without_review</code></td><td>80</td><td>abaixo disso, o grupo vai para validação humana</td></tr>
   </tbody>
 </table>
@@ -1026,13 +1215,67 @@ smart_budget_comparator/<br>
 ├── consolidation.py <span class="d"> — consolidação, comparação, conciliação</span><br>
 ├── excel.py <span class="d"> — geração do Excel do resultado</span><br>
 ├── verification.py <span class="d"> — checagem do arquivo gerado</span><br>
-├── pipeline.py <span class="d"> — orquestração das etapas</span><br>
-└── providers/ <span class="d"> — Anthropic, OpenAI, Google, IARA</span><br>
+├── pipeline.py <span class="d"> — orquestração das etapas e histórico de execuções (runs.json)</span><br>
+├── fallback.py <span class="d"> — contingência sem LLM: agrupamento por embeddings (bge-m3)</span><br>
+├── metrics.py <span class="d"> — indicadores por escopo (todas as fases e cada fase), funil e destaques</span><br>
+├── report.py <span class="d"> — relatório HTML com visão executiva e visão ciência de dados</span><br>
+├── panel/ <span class="d"> — API do painel web (FastAPI) e execuções em segundo plano</span><br>
+└── providers/ <span class="d"> — Anthropic, OpenAI, Google, IARA (novas tentativas e timeout na IARA)</span><br>
+web/ <span class="d"> — painel (React): abas Executar, Resultado e Histórico</span><br>
+scripts/download_bge_m3.py <span class="d"> — baixa o modelo de embeddings para models/bge-m3/</span><br>
+models/ <span class="d"> — modelos baixados localmente (fora do git)</span><br>
 data/ <span class="d"> — bases de propostas (inclui a base fictícia e as respostas simuladas de exemplo)</span><br>
 tests/ <span class="d"> — leitura, consolidação, Excel, paralelismo e retomada</span>
 </div>
 <p>Testes: <code>.venv/Scripts/python -m pytest -q</code>. Rodam sem chamar a API, usando respostas simuladas e um
-  provedor falso que mede a concorrência e simula falhas.</p>
+  provedor falso que mede a concorrência e simula falhas (inclusive as contingências e o reaproveitamento entre modelos).</p>
+</section>
+
+<section id="novidades">
+<h2>Novidades desta versão</h2>
+<div class="aud"><span>Todos os públicos</span></div>
+<p>Resumo das principais mudanças, agrupadas por quem se beneficia.</p>
+
+<h3>Para quem decide</h3>
+<ul>
+  <li><b>Relatório HTML e aba Resultado com duas visões.</b> A <b>visão executiva</b> abre com a manchete “Até R$ X em potencial de
+    negociação”, o funil de comparação, o ranking das propostas, as maiores oportunidades e os pontos de atenção. A <b>visão ciência de
+    dados</b> traz as distribuições, os indicadores por fornecedor e todas as tabelas.</li>
+  <li><b>Seletor de fase.</b> <i>Todas as fases | Fase 1 | Fase 2</i> filtra todos os indicadores, gráficos e tabelas da tela, nas duas visões.</li>
+  <li><b>Linguagem simples.</b> Os números que se confundiam (“16 grupos”, “6 com preço comparado”, “7 equivalentes, 12 em todos”) viraram um
+    <b>funil encadeado</b>, em que cada número está contido no anterior: 16 serviços identificados → 12 cotados por mais de um
+    fornecedor → 7 confirmados como o mesmo serviço → 6 com preço comparado lado a lado. Termos foram trocados (“grupo” → “serviço”,
+    “excedente” → “potencial de negociação”, “validação humana” → “precisam de conferência”) e há um glossário na própria página.</li>
+</ul>
+
+<h3>Para quem opera</h3>
+<ul>
+  <li><b>A execução não trava mais por falha de conexão.</b> Novas tentativas com espera maior, divisão do bloco que falhou, agrupamento
+    sem LLM (bge-m3) e, em último caso, “não classificado”. Veja <a href="#contingencia">Falhas e contingências</a>.</li>
+  <li><b>Trocar de modelo não recomeça do zero.</b> O painel mostra o que já foi rodado por modelo, guarda o histórico de execuções e deixa
+    escolher entre reaproveitar tudo, só o do modelo escolhido ou começar do zero (<code>--reuse-any-model</code> na linha de comando).
+    Veja <a href="#checkpoints">Checkpoints e retomada</a>.</li>
+  <li><b>Script do bge-m3.</b> <code>python scripts/download_bge_m3.py</code> baixa o modelo para <code>models/bge-m3/</code>, fora do git.</li>
+  <li><b>Painel.</b> Campo “Registros por chamada”, linha do tempo com os status “Sem IA (contingência)” e “Pulada”, e exportação do HTML sempre
+    no layout atual (o arquivo é regerado a cada exportação, inclusive para resultados antigos).</li>
+</ul>
+
+<h3>Para engenharia</h3>
+<ul>
+  <li><b>IARA:</b> o <code>timeout_s</code> passou a ser enviado ao SDK (descartado sozinho se o SDK recusar o parâmetro), a espera entre tentativas
+    cresceu (≈ 5 a 40 s, com variação) e a mensagem de erro inclui a causa de baixo nível (por exemplo <code>ReadTimeout</code>).</li>
+  <li><b>Checkpoints:</b> cada arquivo em <code>cache_llm/</code> guarda a chave do conteúdo e o histórico fica em <code>runs.json</code>, que
+    preserva o resumo da execução anterior antes de o <code>progress.json</code> ser regravado.</li>
+  <li><b>Métricas por escopo:</b> <code>metrics.summary()</code> devolve <code>scopes</code> (todas as fases e cada fase) com funil, cobertura e
+    destaques; os campos antigos (<code>overall</code>, <code>per_phase</code>) continuam existindo.</li>
+</ul>
+
+<h3>O que mudou de comportamento</h3>
+<div class="callout warn">
+<p>Uma disciplina que falha após todas as tentativas <b>não deixa mais a execução “incompleta”</b>: ela termina como concluída, com a
+  limitação “Contingência…” no resultado. Não há opção para interromper a execução nesse caso: <code>fallback.enabled = false</code> só
+  desliga o agrupamento por embeddings (camada 4), e os registros do bloco seguem como “não classificado” (camada 5).</p>
+</div>
 </section>
 
 <footer>Comparador Inteligente de Orçamentos · Match Contextual · números e tempos medidos com a base fictícia de exemplo.</footer>

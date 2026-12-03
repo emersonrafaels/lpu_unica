@@ -39,13 +39,13 @@ export function SavedRuns(props: {
   return (
     <div className="saved-runs stack">
       <div className="card-head" style={{ marginBottom: 0 }}>
-        <h3>
+        <h4>
           Checkpoints e execuções anteriores
           <InfoTip label="Checkpoints">
             Cada chamada concluída fica salva em output/&lt;resultado&gt;/cache_llm. Nada é apagado ao trocar de modelo: escolha abaixo o que
             reaproveitar.
           </InfoTip>
-        </h3>
+        </h4>
         {info && <span className="mono small muted">output/{info.result_id}</span>}
       </div>
 

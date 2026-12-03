@@ -222,3 +222,5 @@ class ConsolidatedAnalysis(BaseModel):
     result_name: str = ""
     source_files: list[str] = Field(default_factory=list)
     has_prices: bool = True
+    # nome do case (projeto/obra) informado pelo usuário; aparece no título do relatório e do painel
+    case_name: str = ""

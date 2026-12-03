@@ -83,6 +83,7 @@ def _args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("base", nargs="*", type=Path,
                    help="uma ou mais bases (.xlsx, .xlsm, .csv) ou uma pasta; várias bases (ex.: uma por fornecedor) são juntadas")
     p.add_argument("--name", help="nome do resultado (vira BASE_RESULTADO_MATCH_CONTEXTUAL_<NOME>); padrão: nome da base ou prefixo comum das bases")
+    p.add_argument("--case", dest="case_name", help="nome do case (projeto/obra) exibido no título do relatório")
     p.add_argument("--sheet", help="aba da planilha (padrão: a primeira)")
     p.add_argument("--output", type=Path, help="pasta de saída (padrão: output/BASE_RESULTADO_MATCH_CONTEXTUAL_<NOME>)")
     p.add_argument("--model", help='"provedor:modelo" (sobrescreve config/settings.toml)')
@@ -135,7 +136,8 @@ def main(argv: list[str] | None = None) -> int:
         log.info("bases: %s · saída: %s · %s", ", ".join(b.name for b in bases), output, f"simulado: {simulated.name}" if simulated else f"modelo: {cfg.model}")
         try:
             json_file, xlsx_file = analyze(bases, output, cfg, args.sheet or ex.get("sheet") or None, simulated, redo=args.redo, name=name,
-                                               reuse_other_models=args.reuse_any_model)
+                                               reuse_other_models=args.reuse_any_model,
+                                               case_name=args.case_name or ex.get("case") or None)
         except IncompleteRun as e:
             print(f"\nExecução incompleta ({time.perf_counter() - start:.0f} s).\n{e}")
             return 2

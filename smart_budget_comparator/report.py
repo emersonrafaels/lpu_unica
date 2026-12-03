@@ -2,30 +2,31 @@
 
 Gerado junto com o Excel em toda execução (output/BASE_RESULTADO_MATCH_CONTEXTUAL_<BASE>/<mesmo nome>.html) e exportável pelo painel web.
 
-O relatório tem duas visões (abas no topo) e um seletor de escopo (Todas as fases / Fase 1 / Fase 2...):
-- **Visão executiva**: manchete, funil de comparação em linguagem simples, ranking de fornecedores, maiores oportunidades e pontos de atenção.
-- **Visão ciência de dados**: distribuições das classificações, indicadores técnicos e todas as tabelas de detalhe.
-Cada escopo é renderizado por inteiro (os números de toda a tela mudam com o seletor); o JS só alterna o que está visível.
+Formato "resultado consolidado das propostas": cabeçalho com o nome do case, barra de filtros fixa (busca, fase, disciplina, equivalência,
+revisão), visão executiva (indicadores, equivalência técnica, disciplinas, fornecedores), explorador paginado de todos os grupos comparados,
+divergências de escopo e limitações. Os dados vão embutidos no arquivo e o JavaScript recalcula a tela inteira a cada filtro.
 """
 
 from __future__ import annotations
 
-import base64
 import json
 from html import escape
-from pathlib import Path
 from typing import Any
 
-from .metrics import EQUIVALENCE_CLASSES, COVERAGE_CLASSES, COMPARABILITY_CLASSES, summary
+from .metrics import summary
 from .naming import analysis_name
 from .schemas import ConsolidatedAnalysis
 
-LOGO = Path(__file__).resolve().parent / "assets" / "itau.png"
+TITLE = "Resultado consolidado das propostas"
+KICKER = "Datacraft · Comparador inteligente de orçamentos"
+MAX_OPPORTUNITIES = 300
+MAX_EXCLUSIVES = 300
+MAX_ALERTS = 200
 
 LABELS = {
     "EQUIVALENTE": "Equivalente", "EQUIVALENCIA_COMPOSTA": "Equivalência composta", "PARCIALMENTE_EQUIVALENTE": "Parcialmente equivalente",
     "POSSIVEL_EQUIVALENCIA": "Possível equivalência", "NAO_EQUIVALENTE": "Não equivalente",
-    "PRESENTE_NOS_TRES": "Presente em todos", "PRESENTE_EM_DOIS": "Presente em dois", "EXCLUSIVO_DE_UM": "Exclusivo de um",
+    "PRESENTE_NOS_TRES": "Presente nos três", "PRESENTE_EM_DOIS": "Presente em dois", "EXCLUSIVO_DE_UM": "Exclusivo de um",
     "COBERTURA_INDETERMINADA": "Cobertura indeterminada",
     "COMPARAVEL_DIRETAMENTE": "Comparável diretamente", "COMPARAVEL_POR_COMPOSICAO": "Comparável por composição",
     "COMPARAVEL_APOS_CONVERSAO": "Comparável após conversão", "COMPARAVEL_COM_RESSALVAS": "Comparável com ressalvas", "NAO_COMPARAVEL": "Não comparável",
@@ -33,491 +34,294 @@ LABELS = {
 }
 # verde = confirmado; âmbar = parcial/incerto; vermelho = exclusivo; cinza = sem correspondente
 TONE = {
-    "EQUIVALENTE": "good", "EQUIVALENCIA_COMPOSTA": "good", "PARCIALMENTE_EQUIVALENTE": "warning", "POSSIVEL_EQUIVALENCIA": "warning",
-    "NAO_EQUIVALENTE": "neutral", "PRESENTE_NOS_TRES": "good", "PRESENTE_EM_DOIS": "warning", "COBERTURA_INDETERMINADA": "warning",
-    "EXCLUSIVO_DE_UM": "critical", "COMPARAVEL_DIRETAMENTE": "good", "COMPARAVEL_POR_COMPOSICAO": "good",
-    "COMPARAVEL_APOS_CONVERSAO": "warning", "COMPARAVEL_COM_RESSALVAS": "warning", "NAO_COMPARAVEL": "neutral",
+    "EQUIVALENTE": "good", "EQUIVALENCIA_COMPOSTA": "good", "PARCIALMENTE_EQUIVALENTE": "warn", "POSSIVEL_EQUIVALENCIA": "warn",
+    "NAO_EQUIVALENTE": "bad", "PRESENTE_NOS_TRES": "good", "PRESENTE_EM_DOIS": "warn", "COBERTURA_INDETERMINADA": "neutral",
+    "EXCLUSIVO_DE_UM": "bad", "COMPARAVEL_DIRETAMENTE": "good", "COMPARAVEL_POR_COMPOSICAO": "good",
+    "COMPARAVEL_APOS_CONVERSAO": "warn", "COMPARAVEL_COM_RESSALVAS": "warn", "NAO_COMPARAVEL": "bad",
 }
-SUPPLIER_COLORS = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)", "var(--s5)"]
+EQUIVALENCE_ORDER = ["EQUIVALENTE", "EQUIVALENCIA_COMPOSTA", "PARCIALMENTE_EQUIVALENTE", "POSSIVEL_EQUIVALENCIA", "NAO_EQUIVALENTE"]
+COVERAGE_ORDER = ["PRESENTE_NOS_TRES", "PRESENTE_EM_DOIS", "COBERTURA_INDETERMINADA", "EXCLUSIVO_DE_UM"]
+SUPPLIER_COLORS = ["#2450b8", "#d9692e", "#1b9a6c", "#8a4fc4", "#c23a6e"]
 
 
 def _e(v: Any) -> str:
     return escape("" if v is None else str(v))
 
 
-def _num(v: float | None, digits: int = 0) -> str:
-    if v is None:
-        return "—"
-    return f"{v:,.{digits}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+def _group_value(g, supplier: str) -> float | None:
+    """Valor do fornecedor na base de comparação do grupo (preço unitário ou total da composição)."""
+    f = next((x for x in g.suppliers if x.supplier_name == supplier), None)
+    if f is None or f.coverage_status != "PRESENTE":
+        return None
+    if g.comparison_basis == "PRECO_UNITARIO" and f.unit_prices:
+        return f.unit_prices[0]
+    return f.composition_total
 
 
-def _money(v: float | None) -> str:
-    if v is None:
-        return "—"
-    return f"{'−' if v < 0 else ''}R$ {_num(abs(v), 2)}"
-
-
-def _money_short(v: float | None) -> str:
-    """R$ 1,25 mi / R$ 78,1 mil (manchetes)."""
-    if v is None:
-        return "—"
-    a = abs(v)
-    if a >= 1e6:
-        return f"R$ {_num(v / 1e6, 2)} mi"
-    if a >= 1e3:
-        return f"R$ {_num(v / 1e3, 1)} mil"
-    return _money(v)
-
-
-def _pct(v: float | None) -> str:
-    return "—" if v is None else _num(v * 100, 1) + "%"
-
-
-def _plural(n: int, one: str, many: str) -> str:
-    return f"{_num(n)} {one if n == 1 else many}"
-
-
-def _tag(code: str) -> str:
-    return f'<span class="tag {TONE.get(code, "neutral")}">{_e(LABELS.get(code, code))}</span>'
-
-
-def _table(header: list[str], rows: list[list[str]], num: set[int] = frozenset(), empty: str = "Nada a mostrar.", with_filter: bool = False) -> str:
-    if not rows:
-        return f'<p class="empty">{_e(empty)}</p>'
-    th = "".join(f'<th class="{"num" if i in num else ""}">{_e(c)}</th>' for i, c in enumerate(header))
-    trs = "".join("<tr>" + "".join(f'<td class="{"num" if i in num else ""}">{c}</td>' for i, c in enumerate(l)) + "</tr>" for l in rows)
-    busca = '<input class="filter-input" type="search" placeholder="Filtrar esta tabela…" aria-label="Filtrar tabela">' if with_filter else ""
-    return f'{busca}<div class="table-wrap"><table><thead><tr>{th}</tr></thead><tbody>{trs}</tbody></table></div>'
-
-
-def _bars(entries: list[tuple[str, float | None, str]], fmt=_money) -> str:
-    """Barras horizontais (rótulo, valor, cor) com o valor escrito ao lado."""
-    max_value = max((v or 0 for _, v, _ in entries), default=0) or 1
-    rows = "".join(
-        f'<div class="bar"><span class="label">{_e(r)}</span><span class="track"><span class="fill" style="width:{(v or 0) / max_value * 100:.1f}%;background:{c}"></span></span>'
-        f'<span class="value">{fmt(v)}</span></div>' for r, v, c in entries)
-    return f'<div class="bars">{rows}</div>'
-
-
-def _stacked(counts: dict[str, int], order: list[str]) -> str:
-    total = sum(counts.values())
-    if not total:
-        return '<p class="empty">Sem serviços neste escopo.</p>'
-    parts = "".join(f'<span class="sg {TONE.get(k, "neutral")}" style="width:{counts.get(k, 0) / total * 100:.2f}%" title="{_e(LABELS.get(k, k))}: {counts.get(k, 0)}"></span>'
-                    for k in order if counts.get(k))
-    legend = "".join(f'<span class="leg"><span class="dot {TONE.get(k, "neutral")}"></span>{_e(LABELS.get(k, k))} <b>{counts.get(k, 0)}</b></span>'
-                     for k in order if counts.get(k))
-    return f'<div class="stacked">{parts}</div><div class="legend">{legend}</div>'
-
-
-def _kpi(label: str, value: str, sub: str = "") -> str:
-    return f'<div class="kpi"><div class="kpi-label">{_e(label)}</div><div class="kpi-value">{value}</div>' + (f'<div class="kpi-sub">{sub}</div>' if sub else "") + "</div>"
-
-
-# ---------------------------------------------------------------------------------------------------------------- visão executiva
-
-
-def _funnel(sc: dict, has_prices: bool) -> str:
-    """Funil encadeado em linguagem simples: cada etapa está contida na anterior."""
-    f = sc["funnel"]
-    steps = [
-        (f["services"], "serviços identificados",
-         f'A IA leu {_plural(sc["records"], "linha", "linhas")} das propostas e organizou os itens em serviços. '
-         "Cada serviço junta o item correspondente de cada fornecedor, mesmo com nomes ou códigos diferentes."),
-        (f["multi_supplier"], "cotados por mais de um fornecedor",
-         f'Os outros {_num(f["services"] - f["multi_supplier"])} aparecem em uma única proposta (veja "Itens em uma só proposta").'),
-        (f["same_service"], "confirmados como o mesmo serviço",
-         f'Nos outros {_num(f["multi_supplier"] - f["same_service"])}, há diferença de escopo, material ou especificação: '
-         "não dá para dizer quem é mais barato sem conferir."),
-    ]
-    if has_prices:
-        steps.append((f["price_compared"], "com preço comparado lado a lado",
-                      "Mesma unidade e mesmo escopo: é aqui que o menor preço e o potencial de negociação são calculados."))
-    top = max(f["services"], 1)
-    rows = "".join(
-        f'<div class="fstep"><div class="fnum">{_num(n)}</div><div class="fbody"><div class="ftitle">{_e(t)}</div>'
-        f'<div class="ftrack"><span style="width:{max(n / top * 100, 2 if n else 0):.1f}%"></span></div><div class="fdesc">{_e(d)}</div></div></div>'
-        for n, t, d in steps)
-    return ('<div class="card"><h3>Como a IA chegou ao resultado</h3><p class="sub">Leia de cima para baixo: cada número está contido no anterior.</p>'
-            f'<div class="funnel">{rows}</div></div>')
-
-
-def _hero(sc: dict, r: dict, n_suppliers: int) -> str:
-    has_prices = r["has_prices"]
-    f = sc["funnel"]
-    power = (f'A IA leu <b>{_num(sc["records"])}</b> linhas de <b>{_num(n_suppliers)}</b> propostas, organizou <b>{_num(f["services"])}</b> '
-             f'serviços e confirmou <b>{_num(f["same_service"])}</b> como o mesmo serviço entre fornecedores — '
-             "cada número rastreável até a linha original da planilha.")
-    if has_prices and sc["total_excess"] > 0:
-        headline = f'Até <em>{_money_short(sc["total_excess"])}</em> em potencial de negociação'
-        lead = (f'É quanto se reduziria se cada fornecedor igualasse o menor preço oferecido nos {_plural(f["price_compared"], "serviço comparado", "serviços comparados")} '
-                "lado a lado. É um teto para a negociação, não uma economia garantida.")
-    elif has_prices:
-        headline = f'<em>{_num(f["services"])}</em> serviços comparados entre {_num(n_suppliers)} propostas'
-        lead = "Não foi encontrada diferença de preço nos serviços comparáveis deste escopo."
-    else:
-        headline = f'<em>{_num(f["services"])}</em> serviços mapeados entre {_num(n_suppliers)} propostas'
-        lead = "Base sem preços: a análise mostra o que cada fornecedor cotou e onde os escopos divergem. Menor preço e negociação não se aplicam."
-    stats = []
-    if has_prices and sc["cheapest_supplier"]:
-        stats.append(("Proposta de menor valor", _money_short(sc["cheapest_value"]), _e(sc["cheapest_supplier"])))
-        if sc["priciest_supplier"]:
-            gap = sc["priciest_value"] - sc["cheapest_value"]
-            stats.append(("Diferença entre a menor e a maior", _money_short(gap),
-                          f'{_pct(gap / sc["priciest_value"] if sc["priciest_value"] else None)} abaixo de {_e(sc["priciest_supplier"])}'))
-    stats.append(("Mesmo serviço confirmado", f'{_num(f["same_service"])} <small>de {_num(f["services"])}</small>', "serviços prontos para comparar"))
-    stats.append(("Precisam de conferência", _num(sc["human_review"]), "serviços com dúvida técnica ou de valor"))
-    stat_html = "".join(f'<div class="hstat"><div class="hlabel">{_e(a)}</div><div class="hvalue">{b}</div><div class="hsub">{c}</div></div>' for a, b, c in stats)
-    return (f'<div class="hero"><div class="eyebrow">Resultado · {_e(sc["phase"])}</div><h2 class="headline">{headline}</h2>'
-            f'<p class="lead">{_e(lead)}</p><div class="hstats">{stat_html}</div><p class="power">{power}</p></div>')
-
-
-def _suppliers_exec(sc: dict, color: dict[str, str], has_prices: bool) -> str:
-    sups = sc["suppliers"]
-    priced = has_prices and any(s["has_prices"] for s in sups)
-    ordered = sorted(sups, key=lambda s: (not s["has_prices"], s["analyzed_value"])) if priced else sups
-    top = max((s["analyzed_value"] for s in sups), default=0) or 1
-    compared = sc["funnel"]["price_compared"]
-    cards = []
-    for i, s in enumerate(ordered):
-        badge = '<span class="tag good">menor valor</span>' if priced and s["supplier"] == sc["cheapest_supplier"] else ""
-        if priced and s["has_prices"]:
-            value = f'<div class="sval">{_money(s["analyzed_value"])}</div><div class="strack"><span style="width:{s["analyzed_value"] / top * 100:.1f}%;background:{color[s["supplier"]]}"></span></div>'
-            facts = [
-                f'Mais barato em <b>{_num(s["lowest_price_count"])}</b> de {_plural(compared, "serviço comparado", "serviços comparados")}',
-                f'Cobra <b>{_money(s["excess_over_lowest"])}</b> acima do menor preço' if s["excess_over_lowest"] else "Não cobra acima do menor preço em nenhum serviço comparado",
-            ]
-        else:
-            value = f'<div class="sval">{_num(s["grouped_records"])} <small>itens cotados</small></div>'
-            facts = []
-        facts.append(f'Presente em <b>{_num(s["groups_present"])}</b> de {_num(sc["groups"])} serviços')
-        facts.append(f'<b>{_num(s["exclusives"])}</b> {"item" if s["exclusives"] == 1 else "itens"} só nesta proposta')
-        rank = f'<span class="rank">{i + 1}º</span>' if priced else ""
-        cards.append(f'<div class="scard" style="--c:{color[s["supplier"]]}"><div class="shead">{rank}<b>{_e(s["supplier"])}</b>{badge}</div>{value}'
-                     f'<ul>{"".join(f"<li>{x}</li>" for x in facts)}</ul></div>')
-    title = "Ranking das propostas" if priced else "O que cada fornecedor cotou"
-    sub = ("Valor dos itens analisados de cada proposta, do menor para o maior. Escopos diferentes (itens em uma só proposta) também mudam o total."
-           if priced else "Quantidade de itens e presença de cada fornecedor nos serviços.")
-    return f'<div class="card"><h3>{title}</h3><p class="sub">{sub}</p><div class="scards">{"".join(cards)}</div></div>'
-
-
-def _opportunities_exec(ops: list[dict]) -> str:
-    if not ops:
-        return ""
-    def item(o: dict) -> str:
-        extra = f' (preço {_pct(o["diff_pct"])} maior)' if o["diff_pct"] is not None else ""
-        return (f'<li><div class="otitle">{_e(o["description"])}</div><div class="otext"><b>{_e(o["supplier"])}</b> cobra '
-                f'<b class="hot">{_money(o["excess"])}</b> a mais que <b>{_e(o["lowest_price_supplier"])}</b>{extra}</div></li>')
-    items = "".join(item(o) for o in ops[:5])
-    return ('<div class="card"><h3>Maiores oportunidades de negociação</h3><p class="sub">Onde um fornecedor cobra mais do que outro pelo mesmo serviço. '
-            f'Comece a negociação por aqui.</p><ol class="opps">{items}</ol></div>')
-
-
-def _attention(sc: dict, has_prices: bool) -> str:
-    tiles = [
-        ("warning", sc["human_review"], "precisam de conferência",
-         "Serviços em que a IA não teve certeza (descrição vaga, unidade diferente, escopo parcial). Confirme antes de usar na negociação."),
-        ("critical", sc["exclusives"], "itens em uma só proposta",
-         "Não é necessariamente esquecimento: o serviço pode estar embutido em outro item do concorrente ou fora do escopo."),
-    ]
-    if has_prices:
-        tiles.append(("neutral", sc["alerts"], "alertas de soma",
-                      "Totais declarados na proposta que não batem com a soma dos itens, ou subtotais divergentes."))
-    html = "".join(f'<div class="atile {t}"><div class="anum">{_num(n)}</div><div><div class="atitle">{_e(lbl)}</div><div class="adesc">{_e(d)}</div></div></div>'
-                   for t, n, lbl, d in tiles)
-    return f'<div class="card"><h3>Pontos de atenção</h3><div class="atiles">{html}</div></div>'
-
-
-GLOSSARY = [
-    ("Serviço", "Um item de obra (ex.: concreto, pintura) com a linha correspondente de cada fornecedor lado a lado, mesmo que cada um use nome ou código diferente."),
-    ("Mesmo serviço confirmado", "A IA conferiu escopo, especificação e unidade e concluiu que os fornecedores estão cotando a mesma coisa."),
-    ("Preço comparado lado a lado", "Serviço confirmado em que os preços estão na mesma unidade (ou o total do conjunto de itens), então dá para dizer quem é mais barato."),
-    ("Potencial de negociação", "Quanto cada fornecedor cobra acima do menor preço oferecido para o mesmo serviço, somado. É o máximo que se pode negociar, não economia garantida."),
-    ("Conferência humana", "Serviço em que a IA ficou em dúvida. Alguém da equipe técnica deve confirmar antes da decisão."),
-]
-
-
-def _exec_view(sc: dict, r: dict, color: dict[str, str], n_suppliers: int, ops: list[dict]) -> str:
-    has_prices = r["has_prices"]
-    glossary = "".join(f"<div><dt>{_e(a)}</dt><dd>{_e(b)}</dd></div>" for a, b in GLOSSARY)
-    return (_hero(sc, r, n_suppliers)
-            + '<div class="two-col">' + _funnel(sc, has_prices) + _attention(sc, has_prices) + "</div>"
-            + _suppliers_exec(sc, color, has_prices)
-            + (_opportunities_exec(ops) if has_prices else "")
-            + f'<details class="card glossary"><summary>Glossário: o que significa cada termo</summary><dl>{glossary}</dl></details>')
-
-
-# ---------------------------------------------------------------------------------------------------------------- visão ciência de dados
-
-
-def _ds_view(sc: dict, r: dict, analysis: ConsolidatedAnalysis, color: dict[str, str], phases: list[str]) -> str:
-    has_prices = r["has_prices"]
-    multi = len(phases) > 1  # escopo com várias fases: as tabelas ganham a coluna Fase
-    in_scope = lambda x: x["phase"] in phases  # noqa: E731
-    ph = lambda x: [_e(x["phase"])] if multi else []  # noqa: E731
-    phase_col = ["Fase"] if multi else []
-    off = 1 if multi else 0
-    sp = '<span class="muted">sem preços</span>'
-    out = []
-
-    out.append('<div class="kpis">' + "".join([
-        _kpi("Linhas lidas", _num(sc["records"]), f'{_num(sc["grouped_records"])} entraram em serviços (o resto é categoria, subtotal ou total)'),
-        _kpi("Grupos (serviços)", _num(sc["groups"]), f'{_num(sc["compared_groups"])} com preço comparado'),
-        _kpi("Confiança média da IA", _num(sc["avg_score"], 1), "score de 0 a 100 por grupo (heurístico)"),
-        _kpi("Conferência humana", _num(sc["human_review"]), f'{_pct(sc["human_review"] / sc["groups"] if sc["groups"] else None)} dos grupos'),
-        _kpi("Alertas de conciliação", _num(sc["alerts"]), "somas e totais que não batem"),
-        _kpi("Excedente sobre o menor preço", _money(sc["total_excess"]) if has_prices else "—",
-             f'{_plural(sc["opportunities_count"], "par fornecedor × grupo", "pares fornecedor × grupo")}' if has_prices else "base sem preços"),
-    ]) + "</div>")
-
-    disc = sc["per_discipline"]
-    out.append('<div class="two-col"><div class="card"><h3>Equivalência técnica</h3>' + _stacked(sc["per_equivalence"], EQUIVALENCE_CLASSES)
-               + '<h3 class="mt">Cobertura entre fornecedores</h3>' + _stacked(sc["per_coverage"], COVERAGE_CLASSES)
-               + '<h3 class="mt">Comparabilidade financeira</h3>' + _stacked(sc["per_comparability"], COMPARABILITY_CLASSES) + "</div>"
-               + '<div class="card"><h3>Grupos por disciplina</h3>' + _bars([(d, n, "var(--ac)") for d, n in disc.items()], fmt=lambda v: _num(v)) + "</div></div>")
-
-    sups = sc["suppliers"]
-    rows = [[
-        f'<span class="dot" style="background:{color[f["supplier"]]}"></span>{_e(f["supplier"])}',
-        _money(f["analyzed_value"]) if f["has_prices"] else sp, _money(f["declared_total"]) if f["has_prices"] else sp,
-        f'<span class="{"alert" if f["declared_diff"] else ""}">{_money(f["declared_diff"])}</span>' if f["has_prices"] else sp,
-        _num(f["grouped_records"]), _num(f["groups_present"]), _num(f["exclusives"]), _pct(f["comparable_pct"]) if f["has_prices"] else sp,
-        _num(f["lowest_price_count"]), _money(f["excess_over_lowest"]) if f["has_prices"] else sp,
-    ] for f in sups]
-    out.append('<div class="card"><h3>Indicadores por fornecedor</h3>' + _table(
-        ["Fornecedor", "Valor analisado", "Total declarado", "Analisado − declarado", "Registros agrupados", "Grupos presentes", "Exclusivos",
-         "% comparável", "Vezes com menor preço", "Excedente"], rows, num=set(range(1, 10))) + "</div>")
-
-    if has_prices:
-        ops = [o for o in r["opportunities"] if in_scope(o)]
-        out.append('<div class="card"><h3>Oportunidades (excedente por fornecedor e grupo)</h3><p class="sub">Preço × quantidade do próprio fornecedor acima do menor preço '
-                   'comparável do grupo. Só grupos confirmados com a mesma base de comparação.</p>' + _table(
-                       [*phase_col, "Grupo", "Serviço", "Fornecedor", "Base", "Preço do fornecedor", "Menor preço", "Quem tem o menor", "Diferença", "Excedente"],
-                       [[*ph(o), f'<span class="mono">{_e(o["group_id"])}</span>', _e(o["description"]), _e(o["supplier"]), _e(LABELS.get(o["base"], o["base"])),
-                         _money(o["supplier_price"]), _money(o["lowest_price"]), _e(o["lowest_price_supplier"]), _pct(o["diff_pct"]),
-                         f'<b>{_money(o["excess"])}</b>'] for o in ops],
-                       num={4 + off, 5 + off, 7 + off, 8 + off}, empty="Nenhum grupo comparável com diferença de preço.", with_filter=len(ops) > 15) + "</div>")
-        diffs = [d for d in r["largest_differences"] if in_scope(d)][:15]
-        out.append('<div class="card"><h3>Maiores diferenças de preço (maior × menor)</h3>' + _table(
-            [*phase_col, "Grupo", "Serviço", "Classificação", "Base", "Menor preço", "Quem tem o menor", "Maior × menor"],
-            [[*ph(d), f'<span class="mono">{_e(d["group_id"])}</span>', _e(d["description"]), _tag(d["classification"]), _e(LABELS.get(d["base"], d["base"])),
-              _money(d["lowest_price"]), _e(d["lowest_price_supplier"]), f'<b>{_pct(d["diff_pct"])}</b>'] for d in diffs],
-            num={4 + off, 6 + off}, empty="Sem grupos com preço comparado.") + "</div>")
-
-    excl = sorted((x for x in r["exclusives"] if in_scope(x)), key=lambda x: -(x["total_price"] or 0))
-    out.append('<div class="card"><h3>Itens exclusivos (em uma só proposta)</h3><p class="sub">Não significa omissão: o serviço pode estar incorporado em outro item, '
-               'agrupado ou fora do escopo (veja a hipótese).</p>' + _table(
-                   [*phase_col, "Fornecedor", "Item", "Descrição original", "Qtd", "Un", "Valor total", "Cobertura", "Hipótese para a ausência"],
-                   [[*ph(x), _e(x["supplier"]), f'<span class="mono">{_e(x["item_id"])}</span>', _e(x["description"]), _num(x["qty"], 2),
-                     _e(x["unit"]), _money(x["total_price"]), _tag(x["coverage"]), _e(x["rationale"] or "—")] for x in excl],
-                   num={3 + off, 5 + off}, empty="Nenhum item exclusivo.", with_filter=len(excl) > 15) + "</div>")
-
-    rev = [v for v in r["human_review"] if in_scope(v)]
-    out.append('<div class="card"><h3>Grupos para conferência humana</h3>' + _table(
-        [*phase_col, "Grupo", "Serviço", "Classificação", "Comparabilidade", "Score", "Motivos"],
-        [[*ph(v), f'<span class="mono">{_e(v["group_id"])}</span>', _e(v["description"]), _tag(v["classification"]),
-          _e(LABELS.get(v["comparability"], v["comparability"])), _num(v["score"]), "<br>".join(_e(m) for m in v["reasons"]) or "—"] for v in rev],
-        num={4 + off}, empty="Nenhum grupo exige conferência.", with_filter=len(rev) > 15) + "</div>")
-
-    alerts = [a for a in r["alerts"] if in_scope(a)]
-    out.append('<div class="card"><h3>Alertas de conciliação</h3>' + _table(
-        [*phase_col, "Fornecedor", "Tipo", "Descrição", "Registros"],
-        [[*ph(a), _e(a["supplier"] or "—"), f'<span class="mono">{_e(a["kind"])}</span>', _e(a["description"]), _e(", ".join(a["record_ids"]))]
-         for a in alerts], empty="Nenhum alerta.") + "</div>")
-
-    rows = []
-    for gr in (x for x in analysis.groups if x.phase in phases):
-        values_list = []
-        for supplier in analysis.suppliers:
-            fn = next((x for x in gr.suppliers if x.supplier_name == supplier), None)
-            if fn is None or fn.coverage_status != "PRESENTE":
-                values_list.append('<span class="muted">não localizado</span>')
-            else:
-                v = fn.unit_prices[0] if gr.comparison_basis == "PRECO_UNITARIO" and fn.unit_prices else fn.composition_total
-                values_list.append(f'<span class="{"lowest" if gr.lowest_price_supplier == supplier else ""}">{_money(v)}</span>')
-        rows.append([*([_e(gr.phase)] if multi else []), f'<span class="mono">{_e(gr.comparison_group_id)}</span>', _e(gr.discipline), _e(gr.standard_description),
-                     _tag(gr.equivalence_class), _tag(gr.coverage_class), _e(LABELS.get(gr.comparison_basis, gr.comparison_basis)), *values_list,
-                     _pct(gr.max_min_diff_pct), _num(gr.confidence_score)])
-    n = len(analysis.suppliers)
-    out.append(f'<details class="card"><summary>Todos os grupos comparativos · {len(rows)}</summary><p class="sub">Valores pela base de comparação do grupo '
-               '(preço unitário ou valor total da composição); o menor preço aparece em destaque. O detalhamento por item está no Excel.</p>' + _table(
-                   [*phase_col, "Grupo", "Disciplina", "Serviço", "Equivalência", "Cobertura", "Base", *analysis.suppliers, "Maior × menor", "Score"], rows,
-                   num=set(range(6 + off, 8 + n + off)), with_filter=True) + "</details>")
-    scope_divs = [(f, d) for f, ds in r["model_scope_divergences"].items() if f in phases or f not in r["phases"] for d in ds]
-    if scope_divs:
-        out.append('<div class="card"><h3>Principais divergências de escopo (apontadas pela IA)</h3><ul>'
-                   + "".join(f"<li>{f'<b>{_e(f)}:</b> ' if multi else ''}{_e(d)}</li>" for f, d in scope_divs) + "</ul></div>")
-    return "".join(out)
-
-
-# ---------------------------------------------------------------------------------------------------------------- página
-
-
-def build_html(analysis: ConsolidatedAnalysis, title: str = "Comparativo de propostas") -> str:
+def _payload(analysis: ConsolidatedAnalysis, title: str) -> dict[str, Any]:
     r = summary(analysis)
-    color = {f: SUPPLIER_COLORS[i % len(SUPPLIER_COLORS)] for i, f in enumerate(analysis.suppliers)}
-    logo = f'<img src="data:image/png;base64,{base64.b64encode(LOGO.read_bytes()).decode()}" alt="Itaú" width="44" height="44">' if LOGO.exists() else ""
-    n_sup = len(analysis.suppliers)
-
-    notice = ""
-    no_price = [f["supplier"] for pf in r["per_phase"] for f in pf["suppliers"] if not f["has_prices"]]
-    if not r["has_prices"]:
-        notice = ('<div class="notice"><b>Base sem preços: análise só técnica.</b> As propostas trazem quantidades, mas não valores. O relatório mostra '
-                  "o que cada fornecedor cotou e onde os escopos divergem; menor preço e negociação não se aplicam.</div>")
-    elif no_price:
-        notice = (f'<div class="notice"><b>Fornecedor(es) sem preços:</b> {_e(", ".join(dict.fromkeys(no_price)))}. Entram na comparação técnica, '
-                  "mas não na de preços.</div>")
-    if len(r["source_files"]) > 1:
-        notice += (f'<div class="notice info"><b>{len(r["source_files"])} arquivos analisados juntos:</b> {_e(", ".join(r["source_files"]))}. '
-                   "A aba Rastreabilidade do Excel indica o arquivo de origem de cada linha.</div>")
-
-    scope_blocks, scope_buttons, scope_css = [], [], []
-    for i, sc in enumerate(r["scopes"]):
-        sid = f"s{i}"
-        ops = [o for o in r["opportunities"] if o["phase"] in sc["phases"]]
-        scope_buttons.append(f'<button type="button" data-scope-btn="{sid}" aria-pressed="{"true" if i == 0 else "false"}">{_e(sc["phase"])}</button>')
-        scope_css.append(f'body[data-scope="{sid}"] .scope[data-scope="{sid}"]{{display:block}}')
-        scope_blocks.append(f'<div class="scope" data-scope="{sid}"><div class="view" data-view="exec">{_exec_view(sc, r, color, n_sup, ops)}</div>'
-                            f'<div class="view" data-view="ds">{_ds_view(sc, r, analysis, color, sc["phases"])}</div></div>')
-
-    extras = ('<div class="view" data-view="ds"><details class="card"><summary>Limitações da análise</summary><ul class="limits">'
-               + "".join(f"<li>{_e(x)}</li>" for x in r["limitations"]) + "</ul></details></div>")
-
-    scope_toggle = (f'<div class="seg" role="group" aria-label="Fase">{"".join(scope_buttons)}</div>' if len(r["scopes"]) > 1
-                    else f'<span class="seg-single">{_e(r["scopes"][0]["phase"])}</span>')
-    meta = json.dumps({"base": analysis.source_input, "generated_at": analysis.generated_at}, ensure_ascii=False)
-    return f"""<!doctype html>
-<html lang="pt-BR">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{_e(analysis_name(analysis))}</title>
-<meta name="comparador-inteligente" content='{_e(meta)}'>
-<style>{CSS}{"".join(scope_css)}</style>
-</head>
-<body data-scope="s0" data-view="exec">
-<header class="top"><div class="top-inner">
-<div class="id">{logo}<div><div class="brand">Comparador Inteligente de Orçamentos · Match Contextual</div>
-<h1>{_e(title)}</h1><p class="meta">{_e(", ".join(analysis.suppliers))} · gerado em {_e(analysis.generated_at.replace("T", " ")[:16])}</p></div></div>
-<div class="controls"><div class="seg views" role="tablist" aria-label="Visão">
-<button type="button" data-view-btn="exec" aria-pressed="true">Visão executiva</button>
-<button type="button" data-view-btn="ds" aria-pressed="false">Visão ciência de dados</button></div>{scope_toggle}</div>
-</div></header>
-<main>{notice}{"".join(scope_blocks)}{extras}</main>
-<footer><b class="mono">{_e(analysis_name(analysis))}</b> · base: {_e(analysis.source_input)} · modelo: {_e(analysis.model)}<br>
-A equivalência técnica é proposta por modelo de linguagem; preços e quantidades vêm sempre da base original. Os pontos marcados para conferência
-devem ser confirmados antes de qualquer decisão.</footer>
-<script>{JS}</script>
-</body>
-</html>"""
+    names = analysis.suppliers
+    groups = []
+    for g in analysis.groups:
+        present = [x for x in g.suppliers if x.coverage_status == "PRESENTE"]
+        items = " | ".join(d for x in present for d in x.original_descriptions)
+        groups.append({
+            "id": g.comparison_group_id, "ph": g.phase, "di": g.discipline or "Não classificado", "ca": g.category or g.subcategory or "",
+            "de": g.standard_description, "eq": g.equivalence_class, "co": g.coverage_class, "cm": g.financial_comparability,
+            "sc": g.confidence_score, "rv": 1 if g.needs_human_review else 0, "rs": g.human_review_reasons, "ra": g.technical_rationale,
+            "ba": g.comparison_basis, "it": items, "pr": [x.supplier_name for x in present],
+            "v": [_group_value(g, s) for s in names] if analysis.has_prices else [],
+            "lo": names.index(g.lowest_price_supplier) if g.lowest_price_supplier in names else -1,
+        })
+    return {
+        "title": title, "case": getattr(analysis, "case_name", "") or "", "result": analysis_name(analysis),
+        "files": r["source_files"], "generated_at": analysis.generated_at, "model": analysis.model, "has_prices": analysis.has_prices,
+        "suppliers": names, "phases": analysis.phases, "colors": SUPPLIER_COLORS,
+        "no_price_suppliers": sorted({f["supplier"] for pf in r["per_phase"] for f in pf["suppliers"] if not f["has_prices"]}),
+        "scopes": {s["key"]: s for s in r["scopes"]},
+        "groups": groups,
+        "opportunities": r["opportunities"][:MAX_OPPORTUNITIES],
+        "exclusives": sorted(r["exclusives"], key=lambda x: -(x["total_price"] or 0))[:MAX_EXCLUSIVES], "exclusives_total": len(r["exclusives"]),
+        "alerts": r["alerts"][:MAX_ALERTS], "alerts_total": len(r["alerts"]),
+        "divergences": r["model_scope_divergences"], "limitations": r["limitations"],
+        "labels": LABELS, "tone": TONE, "eq_order": EQUIVALENCE_ORDER, "co_order": COVERAGE_ORDER,
+    }
 
 
-def save_html(analysis: ConsolidatedAnalysis, path: Path) -> Path:
+def _json_for_script(data: Any) -> str:
+    """JSON seguro para ir dentro de <script type="application/json"> (sem fechar a tag nem abrir comentário)."""
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/").replace("<!--", "<\\!--")
+
+
+def build_html(analysis: ConsolidatedAnalysis, title: str = TITLE) -> str:
+    data = _payload(analysis, title)
+    case = data["case"]
+    page_title = f"{title} · {case}" if case else title
+    return (TEMPLATE.replace("%%TITLE%%", _e(page_title)).replace("%%CSS%%", CSS).replace("%%JS%%", JS)
+            .replace("%%KICKER%%", _e(KICKER)).replace("%%H1%%", _e(title))
+            .replace("%%CASE%%", f'<span class="case">Case {_e(case)}</span>' if case else "")
+            .replace("%%DATA%%", _json_for_script(data)))
+
+
+def save_html(analysis: ConsolidatedAnalysis, path) -> Any:
     path.write_text(build_html(analysis), encoding="utf-8")
     return path
 
 
-CSS = """
-:root{--bg:#eef2f6;--sf:#fff;--sf2:#f5f7fa;--bd:#d5dde7;--tx:#12233f;--tx2:#3b4a60;--mu:#5e6b7e;--ac:#2450b8;--ac-s:#e3eafa;
---good:#23784f;--good-s:#e3f2ea;--at:#a66d07;--at-s:#fdf1dc;--cr:#b42a1f;--cr-s:#fbefed;--ne:#9aa5b5;--ne-s:#eef1f5;--hot:#ec7000;
---hero1:#0b1d45;--hero2:#1d3f9a;--s1:#2450b8;--s2:#d9692e;--s3:#1b9a6c;--s4:#8a4fc4;--s5:#c23a6e;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#0d1626;--sf:#14203a;--sf2:#18264a;--bd:#2a3a5c;--tx:#e6ecf6;--tx2:#c2cde0;--mu:#94a2ba;--ac:#7d9be0;
---ac-s:#1d2f5c;--good:#5cc495;--good-s:#173a2c;--at:#e0a842;--at-s:#3d2f12;--cr:#ef7a6e;--cr-s:#45201c;--ne:#7c8aa2;--ne-s:#222f4a;--hot:#ff9a3c;
---hero1:#08142f;--hero2:#18357f;--s1:#7d9be0;--s2:#f0955e;--s3:#4cc79a;--s4:#b48ae6;--s5:#ef7aa6;color-scheme:dark}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif}
-.top{background:var(--sf);border-bottom:1px solid var(--bd);position:sticky;top:0;z-index:2}
-.top-inner{max-width:1280px;margin:0 auto;padding:12px 20px;display:flex;gap:12px 20px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-.id{display:flex;gap:14px;align-items:center;min-width:0}.top img{border-radius:10px}.brand{font-size:12px;color:var(--ac);font-weight:600;letter-spacing:.02em}
-h1{font-size:19px;margin:0}.meta{margin:2px 0 0;color:var(--mu);font-size:12.5px}
-.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.seg{display:inline-flex;border:1px solid var(--bd);border-radius:10px;overflow:hidden;background:var(--sf)}
-.seg button{border:0;background:transparent;color:var(--mu);padding:7px 14px;font:inherit;font-size:13px;cursor:pointer}
-.seg button+button{border-left:1px solid var(--bd)}.seg button:hover{color:var(--tx)}
-.seg button[aria-pressed=true]{background:var(--ac);color:#fff;font-weight:600}
-.seg.views button[aria-pressed=true]{background:var(--tx);color:var(--sf)}
-.seg-single{font-size:13px;color:var(--mu);padding:7px 12px;border:1px solid var(--bd);border-radius:10px}
-main{max-width:1280px;margin:0 auto;padding:18px 20px 40px}
-.scope,.view{display:none}body[data-view=exec] .view[data-view=exec],body[data-view=ds] .view[data-view=ds]{display:block}
-h2{font-size:18px;margin:0 0 4px}h3{font-size:15px;margin:0 0 4px}.mt{margin-top:18px}.sub{color:var(--mu);margin:0 0 14px;font-size:13px}
-.card{background:var(--sf);border:1px solid var(--bd);border-radius:14px;padding:18px;margin-bottom:16px}
-.hero{background:linear-gradient(135deg,var(--hero1),var(--hero2));color:#fff;border-radius:18px;padding:30px 30px 24px;margin-bottom:16px;position:relative;overflow:hidden}
-.hero:after{content:"";position:absolute;right:-80px;top:-80px;width:280px;height:280px;border-radius:50%;background:radial-gradient(circle,rgba(236,112,0,.35),transparent 70%)}
-.eyebrow{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#ffd2a6;font-weight:600}
-.headline{font-size:clamp(24px,4vw,38px);line-height:1.15;margin:8px 0 8px;font-weight:700;max-width:860px}.headline em{font-style:normal;color:#ffb066}
-.lead{margin:0;max-width:760px;color:#d6e0f5;font-size:15px}
-.hstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-top:22px;position:relative;z-index:1}
-.hstat{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:14px}
-.hlabel{font-size:12px;color:#b9c7e6}.hvalue{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;margin:2px 0}.hvalue small{font-size:14px;font-weight:500;color:#b9c7e6}
-.hsub{font-size:12.5px;color:#d6e0f5}.power{margin:18px 0 0;font-size:13px;color:#b9c7e6;border-top:1px solid rgba(255,255,255,.14);padding-top:12px}.power b{color:#fff}
-.two-col{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:16px}.two-col>.card{margin-bottom:16px}
-.funnel{display:grid;gap:14px}.fstep{display:grid;grid-template-columns:64px 1fr;gap:12px;align-items:start}
-.fnum{font-size:30px;font-weight:750;line-height:1;text-align:right;font-variant-numeric:tabular-nums;color:var(--ac)}
-.ftitle{font-weight:650}.ftrack{height:10px;background:var(--sf2);border-radius:6px;overflow:hidden;margin:6px 0}
-.ftrack span{display:block;height:100%;background:linear-gradient(90deg,var(--ac),var(--hot));border-radius:6px}.fdesc{font-size:12.5px;color:var(--mu)}
-.atiles{display:grid;gap:10px;margin-top:10px}.atile{display:grid;grid-template-columns:56px 1fr;gap:12px;align-items:center;border-radius:12px;padding:12px;border:1px solid var(--bd)}
-.anum{font-size:28px;font-weight:750;text-align:center;font-variant-numeric:tabular-nums}.atitle{font-weight:650}.adesc{font-size:12.5px;color:var(--mu)}
-.atile.warning{background:var(--at-s)}.atile.warning .anum{color:var(--at)}.atile.critical{background:var(--cr-s)}.atile.critical .anum{color:var(--cr)}
-.atile.neutral{background:var(--ne-s)}.atile.neutral .anum{color:var(--mu)}
-.scards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
-.scard{border:1px solid var(--bd);border-top:4px solid var(--c);border-radius:12px;padding:14px 16px;background:var(--sf)}
-.shead{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.rank{font-size:12px;font-weight:700;color:var(--mu)}
-.sval{font-size:24px;font-weight:700;margin-top:6px;font-variant-numeric:tabular-nums}.sval small{font-size:13px;font-weight:500;color:var(--mu)}
-.strack{height:8px;background:var(--sf2);border-radius:4px;overflow:hidden;margin:6px 0 4px}.strack span{display:block;height:100%}
-.scard ul{margin:8px 0 0;padding-left:18px;font-size:13px;color:var(--tx2)}.scard li{margin:3px 0}
-.opps{margin:0;padding-left:22px}.opps li{padding:10px 0;border-bottom:1px solid var(--bd)}.opps li:last-child{border-bottom:0}
-.otitle{font-weight:650}.otext{font-size:13.5px;color:var(--tx2)}.hot{color:var(--hot)}
-.glossary dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px;margin:12px 0 0}.glossary dt{font-weight:650}.glossary dd{margin:2px 0 0;color:var(--tx2);font-size:13px}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;margin-bottom:16px}
-.kpi{background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:14px}.kpi-label{font-size:12px;color:var(--mu)}
-.kpi-value{font-size:24px;font-weight:650;margin:2px 0;font-variant-numeric:tabular-nums}.kpi-sub{font-size:12px;color:var(--mu)}
-.bars{display:grid;gap:10px}.bar{display:grid;grid-template-columns:minmax(90px,180px) 1fr auto;gap:10px;align-items:center}
-.label{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.track{height:14px;background:var(--sf2);border-radius:4px;overflow:hidden}
-.fill{display:block;height:100%;border-radius:4px}.value{font-variant-numeric:tabular-nums;font-size:13px;font-weight:600}
-.stacked{display:flex;height:16px;border-radius:4px;overflow:hidden;background:var(--sf2);gap:2px;margin-top:8px}.sg{display:block;height:100%}
-.legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:12.5px;color:var(--tx2)}.leg{display:inline-flex;align-items:center;gap:6px}
-.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
-.stacked .good,.dot.good{background:var(--good)}.stacked .warning,.dot.warning{background:var(--at)}.stacked .critical,.dot.critical{background:var(--cr)}.stacked .neutral,.dot.neutral{background:var(--ne)}
-.tag{display:inline-block;font-size:11.5px;padding:1px 8px;border-radius:999px;white-space:nowrap;font-weight:600}
-.tag.good{background:var(--good-s);color:var(--good)}.tag.warning{background:var(--at-s);color:var(--at)}.tag.critical{background:var(--cr-s);color:var(--cr)}
-.tag.neutral{background:var(--ne-s);color:var(--mu)}
-.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}
-th{text-align:left;font-weight:600;color:var(--mu);font-size:12px;border-bottom:1px solid var(--bd);padding:7px 8px;white-space:nowrap;background:var(--sf2)}
-td{border-bottom:1px solid var(--bd);padding:7px 8px;vertical-align:top}td .mono{white-space:nowrap}.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.mono{font-family:ui-monospace,Consolas,monospace;font-size:12px}.muted{color:var(--mu);font-size:12px}
-.notice{border:1px solid var(--at);background:var(--at-s);border-radius:12px;padding:12px 16px;margin:0 0 14px;color:var(--tx)}
-.notice.info{border-color:var(--ac);background:var(--ac-s)}
-.lowest{color:var(--good);font-weight:650}.alert{color:var(--cr);font-weight:600}.empty{color:var(--mu);margin:0}
-details.card>summary{cursor:pointer;font-weight:650}details[open]>summary{margin-bottom:10px}
-.filter-input{width:100%;max-width:340px;padding:6px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--sf);color:var(--tx);margin-bottom:8px}
-.limits{color:var(--tx2)}footer{max-width:1280px;margin:0 auto;padding:4px 20px 40px;color:var(--mu);font-size:12px}
-@media print{.top{position:static}.controls,.filter-input{display:none}details:not([open])>*:not(summary){display:block}
-body{background:#fff}.card,.kpi,.hero,.scard{break-inside:avoid}.hero{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
-@media (max-width:640px){.top-inner,main,footer{padding-left:16px;padding-right:16px}.hero{padding:22px 18px}.bar{grid-template-columns:90px 1fr auto}
-.seg button{padding:7px 10px}.fstep{grid-template-columns:48px 1fr}.fnum{font-size:24px}}
+TEMPLATE = """<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>%%TITLE%%</title>
+<style>%%CSS%%</style>
+</head>
+<body>
+<header class="hero"><div class="hero-inner">
+<div class="hero-text"><div class="kicker">%%KICKER%%</div><h1>%%H1%%%%CASE%%</h1></div>
+<div class="hero-meta" id="heroMeta"></div>
+</div></header>
+<div class="filters" id="filters"><div class="filters-inner">
+<label class="search"><span aria-hidden="true">⌕</span><input id="fq" type="search" placeholder="Buscar grupo, serviço, disciplina ou item" aria-label="Buscar"></label>
+<select id="fph" aria-label="Fase"></select>
+<select id="fdi" aria-label="Disciplina"></select>
+<select id="feq" aria-label="Equivalência"></select>
+<select id="frv" aria-label="Revisão"></select>
+<button type="button" class="btn accent" id="gloss">Glossário</button>
+<button type="button" class="btn" id="fclear">Limpar</button>
+</div></div>
+<main>
+<section><h2>Visão executiva</h2><p class="muted" id="recorte"></p><div class="kpis" id="kpis"></div></section>
+<section class="card"><h3>Equivalência técnica dos grupos</h3><div id="eqBars"></div></section>
+<div class="two"><section class="card"><h3>Distribuição por disciplina</h3><div id="diBars"></div></section>
+<section class="card"><h3>Indicadores por fornecedor</h3><div class="sup-cards" id="supCards"></div></section></div>
+<div id="pricing"></div>
+<section class="card" id="explorer"><div class="ex-head"><div><h3>Explorador dos grupos comparados</h3><p class="muted" id="exCount"></p></div>
+<button type="button" class="btn" id="print">Imprimir visão</button></div>
+<div class="ex-filters">
+<label class="search"><span aria-hidden="true">⌕</span><input id="eq_q" type="search" placeholder="Buscar por nome do item (filtro em tempo real)" aria-label="Buscar item"></label>
+<select id="eph" aria-label="Fase"></select><select id="edi" aria-label="Disciplina"></select><select id="eeq" aria-label="Equivalência"></select>
+<select id="eco" aria-label="Cobertura"></select><select id="erv" aria-label="Revisão"></select><button type="button" class="btn" id="eclear">Limpar filtros</button></div>
+<div class="table-wrap"><table id="tbl"><thead><tr><th>Grupo</th><th>Descrição padronizada</th><th>Disciplina</th><th>Equivalência</th><th>Cobertura</th><th>Comparabilidade</th><th>Confiança</th><th>Revisão</th></tr></thead><tbody id="tbody"></tbody></table></div>
+<div class="pager"><span class="muted" id="pageInfo"></span><button type="button" class="btn" id="prev">Anterior</button><button type="button" class="btn" id="next">Próxima</button></div></section>
+<div class="two"><section class="card"><h3>Principais divergências de escopo</h3><ol class="notes" id="divs"></ol></section>
+<section class="card"><h3>Limitações e alertas da análise</h3><ul class="notes" id="lims"></ul></section></div>
+</main>
+<footer id="foot"></footer>
+<dialog id="glossary"><div class="dlg-head"><h3>Glossário</h3><button type="button" class="btn" id="gclose">Fechar</button></div><dl id="glossaryList"></dl></dialog>
+<script type="application/json" id="data">%%DATA%%</script>
+<script>%%JS%%</script>
+</body>
+</html>"""
+
+CSS = r"""
+:root{--bg:#eaf0f6;--sf:#fff;--sf2:#f4f7fb;--bd:#d9e1eb;--tx:#16233b;--tx2:#3d4b63;--mu:#66748a;--ac:#e0661a;--ac-s:#fdeedd;
+--good:#1f8a5f;--good-s:#e0f3ea;--warn:#b7791f;--warn-s:#fbefd9;--bad:#b83a2e;--bad-s:#fbe9e6;--ne:#6b7a90;--ne-s:#e8edf3;
+--hero1:#161d2b;--hero2:#2a3347;--blue:#1f66d1;--green:#1f8a5f;--purple:#5b4fc4;--orange:#d9692e;--red:#c0392b;--amber:#c77d12;--shadow:0 1px 3px rgba(20,35,60,.08);color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1522;--sf:#162033;--sf2:#1b2740;--bd:#2a3956;--tx:#e8eef8;--tx2:#c3cee2;--mu:#93a1ba;--ac:#ff8a3d;--ac-s:#3d2a1a;
+--good:#5cc495;--good-s:#173a2c;--warn:#e0a842;--warn-s:#3d2f12;--bad:#ef7a6e;--bad-s:#45201c;--ne:#8b99b0;--ne-s:#222f4a;color-scheme:dark}}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif}
+.hero{background:linear-gradient(135deg,var(--hero1),var(--hero2));border-bottom:4px solid var(--ac);color:#fff}
+.hero-inner{max-width:1280px;margin:0 auto;padding:34px 28px 30px;display:flex;gap:20px 30px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}
+.kicker{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#f0a066;font-weight:700}
+.hero h1{margin:8px 0 0;font-size:clamp(26px,4vw,40px);line-height:1.12;font-weight:750;letter-spacing:-.01em}.hero h1 .case{display:block}
+.hero-meta{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.15);border-radius:14px;padding:12px 16px;font-size:13px;color:#d4ddf0;max-width:420px}
+.hero-meta b{display:block;color:#fff;font-size:14px;overflow-wrap:anywhere}.hero-meta div+div{margin-top:2px}
+.filters{position:sticky;top:0;z-index:10;background:var(--bg);padding:10px 0;border-bottom:1px solid transparent}
+.filters-inner{max-width:1280px;margin:0 auto;padding:0 28px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.search{flex:1 1 200px;min-width:180px;display:flex;align-items:center;gap:8px;background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:0 12px;box-shadow:var(--shadow)}
+.search input{border:0;background:transparent;color:var(--tx);font:inherit;padding:10px 0;width:100%;outline:0}.search span{color:var(--mu)}
+select{background:var(--sf);color:var(--tx);border:1px solid var(--bd);border-radius:12px;padding:10px 12px;font:inherit;box-shadow:var(--shadow);max-width:200px;min-width:0}
+.btn{white-space:nowrap;border:1px solid var(--bd);background:var(--sf);color:var(--tx);border-radius:12px;padding:10px 16px;font:inherit;font-weight:650;cursor:pointer;box-shadow:var(--shadow)}
+.btn:hover{border-color:var(--mu)}.btn:disabled{opacity:.45;cursor:default}.btn.accent{color:var(--ac);border-color:var(--ac);background:var(--ac-s)}
+main{max-width:1280px;margin:0 auto;padding:10px 28px 40px}
+h2{font-size:20px;margin:14px 0 2px}h3{font-size:16px;margin:0 0 12px}.muted{color:var(--mu);font-size:13px;margin:0 0 12px}
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:18px;padding:20px;margin-bottom:18px;box-shadow:var(--shadow)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px}.two>.card{margin-bottom:18px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,178px),1fr));gap:14px;margin-bottom:18px}
+.kpi{background:var(--sf);border:1px solid var(--bd);border-top:3px solid transparent;border-radius:16px;padding:16px;box-shadow:var(--shadow)}
+.kpi:first-child{border-top-color:var(--ac)}.kpi .l{font-size:12.5px;color:var(--mu)}.kpi .v{font-size:30px;font-weight:750;line-height:1.2;font-variant-numeric:tabular-nums}.kpi .s{font-size:12px;color:var(--mu)}
+.bars{display:grid;gap:12px}.bar{display:grid;grid-template-columns:minmax(120px,300px) 1fr 70px;gap:14px;align-items:center}.bar.narrow{grid-template-columns:minmax(110px,200px) 1fr 52px}
+.bar .lb{font-size:13px;color:var(--tx2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bar .tr{height:10px;border-radius:6px;background:var(--ne-s);overflow:hidden}
+.bar .fl{display:block;height:100%;border-radius:6px;min-width:3px}.bar .vl{text-align:right;font-weight:650;font-variant-numeric:tabular-nums;font-size:13px}
+.sup-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.sup{border:1px solid var(--bd);border-radius:14px;padding:12px 14px;background:var(--sf2)}.sup h4{margin:0 0 8px;font-size:14px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.sup dl{margin:0;display:grid;gap:6px}.sup dl div{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--tx2)}.sup dt{min-width:0}.sup dd{white-space:nowrap;margin:0;font-weight:700;color:var(--tx);font-variant-numeric:tabular-nums}
+.sup .dot{width:10px;height:10px;border-radius:3px;display:inline-block}
+.tag{display:inline-block;font-size:11.5px;font-weight:700;padding:2px 10px;border-radius:999px;white-space:nowrap}
+.tag.good{background:var(--good-s);color:var(--good)}.tag.warn{background:var(--warn-s);color:var(--warn)}.tag.bad{background:var(--bad-s);color:var(--bad)}.tag.neutral{background:var(--ne-s);color:var(--ne)}
+.ex-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}.ex-head .muted{margin-bottom:8px}
+.ex-filters{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 14px}.ex-filters .search{box-shadow:none}.ex-filters select,.ex-filters .btn{box-shadow:none}
+.table-wrap{overflow:auto;max-height:620px;border:1px solid var(--bd);border-radius:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{position:sticky;top:0;z-index:1;background:var(--sf);text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--tx2);padding:12px 10px;border-bottom:1px solid var(--bd);white-space:nowrap}
+td{padding:11px 10px;border-bottom:1px solid var(--bd);vertical-align:middle}tbody tr.row{cursor:pointer}tbody tr.row:hover td{background:var(--sf2)}
+td.id{font:700 11.5px ui-monospace,Consolas,monospace;color:var(--blue);max-width:56px;overflow-wrap:anywhere}td .sub{font-size:12px;color:var(--mu)}td .t{font-weight:600}
+td.score{font-weight:750;color:var(--ac);font-variant-numeric:tabular-nums}
+tr.detail td{background:var(--sf2);padding:14px 18px}.detail h5{margin:10px 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mu)}.detail h5:first-child{margin-top:0}
+.detail p{margin:0;color:var(--tx2)}.detail ul{margin:0;padding-left:18px;color:var(--tx2)}.vals{display:flex;gap:10px;flex-wrap:wrap}.vals span{border:1px solid var(--bd);border-radius:10px;padding:4px 10px;background:var(--sf)}.vals .low{border-color:var(--good);color:var(--good);font-weight:700}
+.pager{display:flex;gap:10px;align-items:center;justify-content:flex-end;margin-top:14px}.pager .muted{margin:0}
+.notes{margin:0;padding:0;list-style:none;display:grid;gap:10px;counter-reset:n}
+.notes li{border-left:4px solid var(--ac);background:var(--warn-s);border-radius:6px 12px 12px 6px;padding:12px 14px;color:var(--tx);counter-increment:n}
+ol.notes li:before{content:counter(n) ". ";font-weight:750}
+.price-hero{background:linear-gradient(135deg,var(--hero1),var(--hero2));color:#fff;border-radius:18px;padding:22px 26px;margin-bottom:18px}
+.price-hero b{color:#ffb066}.price-hero .big{font-size:clamp(22px,3vw,32px);font-weight:750;margin:4px 0}.price-hero p{margin:0;color:#d4ddf0}
+.rank{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px}.rk{border:1px solid var(--bd);border-top:4px solid var(--c);border-radius:14px;padding:14px;background:var(--sf2)}
+.rk .v{font-size:22px;font-weight:750}.rk ul{margin:6px 0 0;padding-left:18px;color:var(--tx2);font-size:13px}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.hot{color:var(--ac);font-weight:750}
+details.card>summary{cursor:pointer;font-weight:700;font-size:16px}details[open]>summary{margin-bottom:12px}
+dialog{border:1px solid var(--bd);border-radius:18px;background:var(--sf);color:var(--tx);max-width:680px;width:calc(100% - 32px);padding:20px}dialog::backdrop{background:rgba(10,20,40,.55)}
+.dlg-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.dlg-head h3{margin:0}dl.gl dt{font-weight:700;margin-top:10px}dl.gl dd{margin:2px 0 0;color:var(--tx2)}
+footer{max-width:1280px;margin:0 auto;padding:0 28px 40px;color:var(--mu);font-size:12px}.empty{color:var(--mu);margin:0}
+@media print{.filters,.pager,.btn,.ex-filters{display:none}body{background:#fff}.table-wrap{max-height:none;overflow:visible}.card,.kpi{break-inside:avoid}.hero{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+@media (max-width:680px){.hero-inner,.filters-inner,main,footer{padding-left:16px;padding-right:16px}.bar,.bar.narrow{grid-template-columns:100px 1fr 48px}select{max-width:100%;flex:1 1 140px}}
 """
 
-JS = """
+JS = r"""
 (function(){
-  var b=document.body;
-  function press(attr,val){document.querySelectorAll('['+attr+']').forEach(function(x){x.setAttribute('aria-pressed',x.getAttribute(attr)===val?'true':'false');});}
-  function setView(v){b.dataset.view=v;press('data-view-btn',v);save();}
-  function setScope(s){b.dataset.scope=s;press('data-scope-btn',s);save();}
-  function save(){try{history.replaceState(null,'','#'+b.dataset.view+'/'+b.dataset.scope);}catch(e){}}
-  document.querySelectorAll('[data-view-btn]').forEach(function(x){x.addEventListener('click',function(){setView(x.getAttribute('data-view-btn'));});});
-  document.querySelectorAll('[data-scope-btn]').forEach(function(x){x.addEventListener('click',function(){setScope(x.getAttribute('data-scope-btn'));});});
-  var h=(location.hash||'').slice(1).split('/');
-  if(h[0]==='exec'||h[0]==='ds'){setView(h[0]);}
-  if(h[1]&&document.querySelector('[data-scope-btn="'+h[1]+'"]')){setScope(h[1]);}
-  document.querySelectorAll('.filter-input').forEach(function(inp){
-    var tb=inp.nextElementSibling.querySelector('tbody');
-    inp.addEventListener('input',function(){
-      var q=inp.value.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase();
-      tb.querySelectorAll('tr').forEach(function(tr){
-        var t=tr.textContent.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase();
-        tr.style.display=t.indexOf(q)<0?'none':'';
-      });
-    });
-  });
-  window.addEventListener('beforeprint',function(){document.querySelectorAll('.scope[data-scope="'+b.dataset.scope+'"] details').forEach(function(d){d.open=true;});});
+var D=JSON.parse(document.getElementById('data').textContent);
+var $=function(s){return document.querySelector(s)};
+var G=D.groups,L=D.labels,PAGE=40;
+var ES={EQUIVALENTE:'#1f8a5f',EQUIVALENCIA_COMPOSTA:'#5b4fc4',PARCIALMENTE_EQUIVALENTE:'#c77d12',POSSIVEL_EQUIVALENCIA:'#1f66d1',NAO_EQUIVALENTE:'#c0392b'};
+var DC=['#d9692e','#1f66d1','#1f8a5f','#5b4fc4'];
+var num=function(n,d){return n==null?'—':Number(n).toLocaleString('pt-BR',{minimumFractionDigits:d||0,maximumFractionDigits:d||0})};
+var brl=function(v){return v==null?'—':Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})};
+var brlS=function(v){if(v==null)return '—';var a=Math.abs(v);return a>=1e6?'R$ '+num(v/1e6,2)+' mi':a>=1e3?'R$ '+num(v/1e3,1)+' mil':brl(v)};
+var pct=function(v,d){return v==null?'—':num(v*100,d||0)+'%'};
+var esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})};
+var norm=function(s){return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase()};
+var lab=function(c){return L[c]||c};
+var tag=function(c){return '<span class="tag '+(D.tone[c]||'neutral')+'">'+esc(lab(c))+'</span>'};
+G.forEach(function(g){g._s=norm([g.id,g.de,g.di,g.ca,g.ph,g.it].join(' '))});
+var uniq=function(a){return a.filter(function(x,i){return x&&a.indexOf(x)===i})};
+var discs=uniq(G.map(function(g){return g.di})).sort(function(a,b){return a.localeCompare(b,'pt-BR')});
+var F={q:'',ph:'',di:'',eq:'',rv:''},E={q:'',ph:'',di:'',eq:'',co:'',rv:''},page=0;
+
+function fill(sel,first,opts){var el=$(sel);el.innerHTML='<option value="">'+first+'</option>'+opts.map(function(o){var v=Array.isArray(o)?o[0]:o,t=Array.isArray(o)?o[1]:o;return '<option value="'+esc(v)+'">'+esc(t)+'</option>'}).join('')}
+var phOpts=D.phases.length>1?D.phases:[];
+var eqOpts=D.eq_order.map(function(c){return [c,lab(c)]}),coOpts=D.co_order.map(function(c){return [c,lab(c)]});
+var rvOpts=[['sim','Revisão necessária'],['nao','Sem revisão']];
+fill('#fph','Todas as fases',phOpts);fill('#fdi','Todas as disciplinas',discs);fill('#feq','Toda equivalência',eqOpts);fill('#frv','Toda revisão',rvOpts);
+fill('#eph','Todas as fases',phOpts);fill('#edi','Todas as disciplinas',discs);fill('#eeq','Toda equivalência',eqOpts);fill('#eco','Toda cobertura',coOpts);fill('#erv','Toda revisão',rvOpts);
+if(!phOpts.length){['#fph','#eph'].forEach(function(s){$(s).style.display='none'})}
+
+var pass=function(g,f){return(!f.q||g._s.indexOf(norm(f.q))>=0)&&(!f.ph||g.ph===f.ph)&&(!f.di||g.di===f.di)&&(!f.eq||g.eq===f.eq)&&(!f.co||g.co===f.co)&&(!f.rv||(f.rv==='sim')===!!g.rv)};
+var count=function(arr,key){var o={};arr.forEach(function(g){o[g[key]]=(o[g[key]]||0)+1});return o};
+var scope=function(){return D.scopes[F.ph||'all']||D.scopes[Object.keys(D.scopes)[0]]};
+
+function bars(entries,cls){var max=Math.max.apply(null,entries.map(function(e){return e.v}).concat([1]));
+ return entries.length?'<div class="bars">'+entries.map(function(e){return '<div class="bar '+(cls||'')+'"><span class="lb" title="'+esc(e.l)+'">'+esc(e.l)+'</span><span class="tr"><span class="fl" style="width:'+(e.v/max*100)+'%;background:'+e.c+'"></span></span><span class="vl">'+(e.t||num(e.v))+'</span></div>'}).join('')+'</div>':'<p class="empty">Nenhum grupo neste recorte.</p>'}
+
+function header(){var f=D.files.length>1?D.files.length+' arquivos analisados':(D.files[0]||'');var m='<b>'+esc(f)+'</b><div>Processado em '+new Date(D.generated_at).toLocaleString('pt-BR')+'</div>';
+ if(!D.has_prices)m+='<div>Base sem preços: análise exclusivamente técnica</div>';else if(D.no_price_suppliers.length)m+='<div>Sem preços: '+esc(D.no_price_suppliers.join(', '))+'</div>';
+ if(D.files.length>1)m+='<div>'+esc(D.files.join(', '))+'</div>';$('#heroMeta').innerHTML=m}
+
+function kpis(rec){var n=rec.length,c=function(f){return rec.filter(f).length},p=function(x){return n?pct(x/n):'—'};
+ var eqv=c(function(g){return g.eq==='EQUIVALENTE'}),neq=c(function(g){return g.eq==='NAO_EQUIVALENTE'}),tres=c(function(g){return g.co==='PRESENTE_NOS_TRES'}),
+ cmp=c(function(g){return g.cm.indexOf('COMPARAVEL_')===0&&g.cm!=='NAO_COMPARAVEL'}),rv=c(function(g){return g.rv});
+ $('#recorte').textContent=num(n)+' grupos no recorte atual de '+num(G.length)+' grupos analisados.';
+ var cards=[['Grupos comparados',num(n),n===G.length?'Resultado consolidado':'Recorte filtrado'],['Equivalentes',num(eqv),p(eqv)+' do recorte'],['Não equivalentes',num(neq),p(neq)+' do recorte'],
+  ['Cobertura nos três',num(tres),p(tres)+' do recorte'],['Comparáveis',num(cmp),p(cmp)+' com algum nível'],['Revisão humana',num(rv),p(rv)+' do recorte']];
+ $('#kpis').innerHTML=cards.map(function(k){return '<div class="kpi"><div class="l">'+k[0]+'</div><div class="v">'+k[1]+'</div><div class="s">'+k[2]+'</div></div>'}).join('');
+ var ce=count(rec,'eq');$('#eqBars').innerHTML=bars(Object.keys(ce).sort(function(a,b){return ce[b]-ce[a]}).map(function(k){return {l:lab(k),v:ce[k],c:ES[k]||'#6b7a90'}}));
+ var cd=count(rec,'di');$('#diBars').innerHTML=bars(Object.keys(cd).sort(function(a,b){return cd[b]-cd[a]}).map(function(k,i){return {l:k,v:cd[k],c:DC[i%DC.length]}}),'narrow')}
+
+function suppliers(){var sc=scope();$('#supCards').innerHTML=sc.suppliers.map(function(s,i){var ap=s.input_records?pct(s.grouped_records/s.input_records):'—';
+ var rows=[['Registros de entrada',num(s.input_records)],['Registros agrupados',num(s.grouped_records)],['Registros excluídos',num(s.excluded_records)],['Aproveitamento',ap]];
+ if(D.has_prices&&s.has_prices){rows.push(['Valor analisado',brlS(s.analyzed_value)],['Menor preço em',num(s.lowest_price_count)+' grupos'])}
+ return '<div class="sup"><h4><span class="dot" style="background:'+D.colors[D.suppliers.indexOf(s.supplier)%D.colors.length]+'"></span>'+esc(s.supplier)+'</h4><dl>'+rows.map(function(r){return '<div><dt>'+r[0]+'</dt><dd>'+r[1]+'</dd></div>'}).join('')+'</dl></div>'}).join('')}
+
+function pricing(){var el=$('#pricing');if(!D.has_prices){el.innerHTML='';return}
+ var sc=scope(),f=sc.funnel,ops=D.opportunities.filter(function(o){return!F.ph||o.phase===F.ph}),h='';
+ if(sc.total_excess>0)h+='<div class="price-hero"><div>Potencial de negociação</div><div class="big">Até <b>'+brlS(sc.total_excess)+'</b></div><p>Quanto se reduziria se cada fornecedor igualasse o menor preço nos '+num(f.price_compared)+' serviços comparados lado a lado. É um teto para a negociação, não uma economia garantida.</p></div>';
+ var priced=sc.suppliers.filter(function(s){return s.has_prices}).sort(function(a,b){return a.analyzed_value-b.analyzed_value});
+ if(priced.length){var top=Math.max.apply(null,priced.map(function(s){return s.analyzed_value}).concat([1]));
+  h+='<section class="card"><h3>Ranking das propostas</h3><p class="muted">Valor dos itens analisados de cada proposta, do menor para o maior.</p><div class="rank">'+priced.map(function(s,i){var c=D.colors[D.suppliers.indexOf(s.supplier)%D.colors.length];
+  return '<div class="rk" style="--c:'+c+'"><b>'+(i+1)+'º '+esc(s.supplier)+'</b>'+(s.supplier===sc.cheapest_supplier?' <span class="tag good">menor valor</span>':'')+'<div class="v">'+brl(s.analyzed_value)+'</div><div class="bar"><span></span><span class="tr"><span class="fl" style="width:'+(s.analyzed_value/top*100)+'%;background:'+c+'"></span></span><span></span></div><ul><li>Mais barato em <b>'+num(s.lowest_price_count)+'</b> de '+num(f.price_compared)+' serviços comparados</li><li>'+(s.excess_over_lowest?'Cobra <b>'+brl(s.excess_over_lowest)+'</b> acima do menor preço':'Não cobra acima do menor preço')+'</li></ul></div>'}).join('')+'</div></section>'}
+ if(ops.length)h+='<section class="card"><h3>Maiores oportunidades de negociação</h3><p class="muted">Onde um fornecedor cobra mais do que outro pelo mesmo serviço. Comece a negociação por aqui.</p><div class="table-wrap"><table><thead><tr><th>Grupo</th><th>Serviço</th><th>Fornecedor</th><th class="num">Preço</th><th class="num">Menor preço</th><th>Quem tem o menor</th><th class="num">Excedente</th></tr></thead><tbody>'
+  +ops.slice(0,10).map(function(o){return '<tr><td class="id">'+esc(o.group_id)+'</td><td>'+esc(o.description)+'</td><td>'+esc(o.supplier)+'</td><td class="num">'+brl(o.supplier_price)+'</td><td class="num">'+brl(o.lowest_price)+'</td><td>'+esc(o.lowest_price_supplier)+'</td><td class="num hot">'+brl(o.excess)+'</td></tr>'}).join('')+'</tbody></table></div></section>';
+ el.innerHTML=h}
+
+function explorer(rec){var rows=rec.filter(function(g){return pass(g,E)});var pages=Math.max(1,Math.ceil(rows.length/PAGE));if(page>=pages)page=pages-1;
+ $('#exCount').textContent=num(rows.length)+' grupos encontrados';
+ $('#tbody').innerHTML=rows.slice(page*PAGE,page*PAGE+PAGE).map(function(g){var i=G.indexOf(g);
+  return '<tr class="row" data-i="'+i+'"><td class="id">'+esc(g.id)+'</td><td><div class="t">'+esc(g.de)+'</div><div class="sub">'+esc((g.ca?g.ca+' · ':'')+g.ph)+'</div></td><td>'+esc(g.di)+'</td><td>'+tag(g.eq)+'</td><td>'+tag(g.co)+'</td><td>'+tag(g.cm)+'</td><td class="score">'+num(g.sc)+'%</td><td>'+(g.rv?'<span class="tag bad">Necessária</span>':'<span class="tag neutral">Dispensada</span>')+'</td></tr>'}).join('')||'<tr><td colspan="8" class="empty" style="padding:20px">Nenhum grupo com esses filtros.</td></tr>';
+ $('#pageInfo').textContent='Página '+(page+1)+' de '+pages;$('#prev').disabled=page===0;$('#next').disabled=page>=pages-1}
+
+function notes(){var phs=F.ph?[F.ph]:Object.keys(D.divergences),multi=D.phases.length>1,out=[];
+ phs.forEach(function(p){(D.divergences[p]||[]).forEach(function(d){out.push((multi?'<b>'+esc(p)+':</b> ':'')+esc(d))})});
+ $('#divs').innerHTML=out.length?out.map(function(x){return '<li>'+x+'</li>'}).join(''):'<li>Nenhuma divergência de escopo apontada pela IA.</li>';
+ var l=D.limitations.map(function(x){return '<li>'+esc(x)+'</li>'});
+ var al=D.alerts.filter(function(a){return!F.ph||a.phase===F.ph});if(al.length)l.push('<li><b>'+num(al.length)+' alerta(s) de conciliação:</b> '+esc(al.slice(0,5).map(function(a){return a.description}).join(' · '))+(al.length>5?'…':'')+'</li>');
+ $('#lims').innerHTML=l.join('')}
+
+function render(){var rec=G.filter(function(g){return pass(g,F)});kpis(rec);suppliers();pricing();explorer(rec);notes()}
+
+function bind(id,obj,key,ev){$(id).addEventListener(ev||'input',function(e){obj[key]=e.target.value;page=0;render()})}
+bind('#fq',F,'q');bind('#fph',F,'ph','change');bind('#fdi',F,'di','change');bind('#feq',F,'eq','change');bind('#frv',F,'rv','change');
+bind('#eq_q',E,'q');bind('#eph',E,'ph','change');bind('#edi',E,'di','change');bind('#eeq',E,'eq','change');bind('#eco',E,'co','change');bind('#erv',E,'rv','change');
+function clear(obj,map){Object.keys(obj).forEach(function(k){obj[k]=''});Object.keys(map).forEach(function(id){$(id).value=''});page=0;render()}
+$('#fclear').onclick=function(){clear(F,{'#fq':1,'#fph':1,'#fdi':1,'#feq':1,'#frv':1})};
+$('#eclear').onclick=function(){clear(E,{'#eq_q':1,'#eph':1,'#edi':1,'#eeq':1,'#eco':1,'#erv':1})};
+$('#prev').onclick=function(){page=Math.max(0,page-1);render();$('#explorer').scrollIntoView({block:'start'})};
+$('#next').onclick=function(){page++;render();$('#explorer').scrollIntoView({block:'start'})};
+$('#print').onclick=function(){window.print()};
+
+$('#tbody').addEventListener('click',function(e){var tr=e.target.closest('tr.row');if(!tr)return;var nx=tr.nextElementSibling;if(nx&&nx.classList.contains('detail')){nx.remove();return}
+ var g=G[+tr.dataset.i],h='<h5>Justificativa técnica</h5><p>'+esc(g.ra||'—')+'</p>';
+ if(g.rv)h+='<h5>Motivos da revisão</h5><ul>'+g.rs.map(function(x){return '<li>'+esc(x)+'</li>'}).join('')+'</ul>';
+ h+='<h5>Fornecedores com item neste grupo</h5><div class="vals">'+D.suppliers.map(function(s,i){var v=g.v[i],pr=g.pr.indexOf(s)>=0;return '<span class="'+(g.lo===i?'low':'')+'">'+esc(s)+': '+(pr?(D.has_prices?brl(v):'presente'):'não localizado')+'</span>'}).join('')+'</div>';
+ if(D.has_prices)h+='<h5>Base de comparação</h5><p>'+esc(lab(g.ba))+'</p>';
+ var d=document.createElement('tr');d.className='detail';d.innerHTML='<td colspan="8">'+h+'</td>';tr.after(d)});
+
+var GL=[['Grupo','Um serviço: junta o item correspondente de cada fornecedor, mesmo com nome ou código diferente.'],['Equivalência','Quão parecidos são os itens do grupo, segundo a IA: equivalente, composta, parcial, possível ou não equivalente.'],
+ ['Cobertura','Em quantos fornecedores o serviço foi localizado (três, dois, apenas um ou indeterminada).'],['Comparabilidade','Se dá para comparar os preços do grupo e de que forma (direta, por composição, após conversão ou com ressalvas).'],
+ ['Confiança','Score de 0 a 100 do agrupamento. É uma avaliação heurística, não uma probabilidade.'],['Revisão humana','Grupo em que a IA ficou em dúvida; a equipe técnica deve confirmar antes de usar.'],
+ ['Aproveitamento','Parcela dos registros de entrada do fornecedor que entrou em grupos (o restante é categoria, subtotal ou total).']];
+$('#glossaryList').className='gl';$('#glossaryList').innerHTML=GL.map(function(x){return '<dt>'+x[0]+'</dt><dd>'+x[1]+'</dd>'}).join('');
+$('#gloss').onclick=function(){$('#glossary').showModal()};$('#gclose').onclick=function(){$('#glossary').close()};
+$('#foot').innerHTML='<b>'+esc(D.result)+'</b> · modelo: '+esc(D.model)+'<br>A equivalência técnica é proposta por modelo de linguagem; preços e quantidades vêm sempre da base original. Os pontos marcados para conferência devem ser confirmados antes de qualquer decisão.';
+header();render();
 })();
 """

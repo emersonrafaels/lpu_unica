@@ -77,6 +77,13 @@ def test_simulated_run_result_and_exports(client):
     assert xlsx.status_code == 200 and xlsx.content[:2] == b"PK" and f"{RESULT_NAME}.xlsx" in xlsx.headers["content-disposition"]
     assert "inline" in client.get(f"/api/results/{RESULT_NAME}/file/html?as_download=false").headers["content-disposition"]
 
+    # nome do case: sem nome o título não tem "Case"; ao definir, vai para o resumo e para o HTML
+    assert r["summary"]["case_name"] == "" and "Case Esther Towers" not in html.text
+    put = client.put(f"/api/results/{RESULT_NAME}/case", json={"case_name": "  Esther Towers  "})
+    assert put.status_code == 200 and put.json()["case_name"] == "Esther Towers"
+    assert client.get(f"/api/results/{RESULT_NAME}").json()["summary"]["case_name"] == "Esther Towers"
+    assert "Case Esther Towers" in client.get(f"/api/results/{RESULT_NAME}/file/html").text
+
 
 def test_tracks_calls_stops_and_resumes(client):
     fake = FakeProvider(delay=0.4)

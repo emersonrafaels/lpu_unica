@@ -6,7 +6,7 @@ import { Gantt } from "./charts";
 import { ExportButtons } from "./ExportButtons";
 import { Kpi, Notice, LabelWithInfo, Spinner, StatusTag } from "./ui";
 
-const STAGES = [
+export const STAGES = [
   {
     id: "carregando base",
     label: "Leitura da base e hierarquia",
@@ -109,8 +109,10 @@ export function LiveView({ run, onStop }: { run: Run; onStop: () => void }) {
         </div>
         {run.status === "done" && (
           <Notice kind="good">
-            Análise concluída em {duration(run.elapsed_s)}. O Excel, o relatório HTML e o JSON estão em <code>output/{run.result_id}/</code>, todos com o
-            nome <code>{run.result_id}</code>.
+            <span>
+              Análise concluída em {duration(run.elapsed_s)}. O Excel, o relatório HTML e o JSON estão em <code>output/{run.result_id}/</code>, todos com o
+              nome <code>{run.result_id}</code>.
+            </span>
           </Notice>
         )}
         {(run.status === "incomplete" || run.status === "interrupted") && (
@@ -239,5 +241,46 @@ export function LiveView({ run, onStop }: { run: Run; onStop: () => void }) {
         </div>
       </div>
     </section>
+  );
+}
+
+/**
+ * Barra fixa no topo enquanto a execução roda (e depois dela, nesta sessão): etapa, progresso das chamadas e o botão Interromper,
+ * para acompanhar sem rolar até o acompanhamento ao vivo.
+ */
+export function RunBar({ run, onStop }: { run: Run; onStop: () => void }) {
+  const { openResult } = usePanel();
+  const p = run.progress;
+  const active = run.status === "running";
+  const expected = Object.values(p.phases ?? {}).reduce((s, f) => s + (f.expected_calls ?? 0), 0);
+  const completed = Object.values(p.phases ?? {}).reduce((s, f) => s + (f.done_calls ?? 0), 0);
+  const progressPct = expected ? Math.min(100, (completed / expected) * 100) : run.status === "done" ? 100 : 0;
+  const stage = STAGES.find((e) => e.id === p.stage)?.label ?? p.stage;
+  return (
+    <div className={`run-bar${active ? "" : " finished"}`} role="status" aria-live="polite">
+      <div className="run-bar-main">
+        <div className="row">
+          {active ? <Spinner /> : null}
+          <b>{active ? (run.stopping ? "Interrompendo…" : "Execução em andamento") : <StatusTag status={run.status} />}</b>
+          <span className="small muted">
+            {stage} · {duration(run.elapsed_s)}
+            {expected > 0 && ` · ${num(completed)}/${num(expected)} chamadas`}
+          </span>
+        </div>
+        <div className="progress" role="progressbar" aria-valuenow={completed} aria-valuemax={expected}>
+          <div className="progress-fill" style={{ width: `${progressPct}%` }} />
+        </div>
+      </div>
+      {active && !run.stopping && (
+        <button className="btn btn-sm" onClick={onStop} title="As chamadas em andamento terminam; as seguintes não começam. O que concluiu fica salvo nos checkpoints.">
+          ■ Interromper
+        </button>
+      )}
+      {run.status === "done" && (
+        <button className="btn btn-sm btn-primary" onClick={() => openResult(run.result_id)}>
+          Ver resultado ›
+        </button>
+      )}
+    </div>
   );
 }

@@ -86,13 +86,14 @@ def result_name_for(bases: Path | list[Path], name: str | None = None) -> str:
 
 def analyze(base: Path | list[Path], output: Path, cfg: Config, sheet: str | None = None, simulated: Path | None = None,
              redo: bool = False, progress: Progress | None = None, name: str | None = None,
-             reuse_other_models: bool = False) -> tuple[Path, Path]:
+             reuse_other_models: bool = False, case_name: str | None = None) -> tuple[Path, Path]:
     """Roda a análise completa e devolve (JSON, Excel); o relatório HTML fica na mesma pasta.
 
     Args:
         base: uma base com tudo ou várias bases separadas (ex.: uma por fornecedor), que são juntadas.
         progresso: andamento compartilhado (o painel passa o seu para acompanhar e interromper); None cria um novo.
         nome: nome do resultado (sem o prefixo); None deriva das bases.
+        case_name: nome do case (projeto/obra) exibido no título do relatório; opcional.
         reuse_other_models: reaproveita checkpoints de outros modelos com o mesmo conteúdo (o modelo atual só faz o que falta).
 
     Raises:
@@ -110,7 +111,7 @@ def analyze(base: Path | list[Path], output: Path, cfg: Config, sheet: str | Non
     params = {"effort": cfg.effort, "split_above": cfg.split_above, "max_records_per_call": cfg.max_records_per_call,
               "max_tokens": cfg.max_tokens, "reuse": "none" if redo else ("any_model" if reuse_other_models else "same_model")}
     try:
-        return _analyze(bases, output, cfg, sheet, simulated, redo, prog, t0, name, reuse_other_models)
+        return _analyze(bases, output, cfg, sheet, simulated, redo, prog, t0, name, reuse_other_models, (case_name or "").strip())
     except IncompleteRun:
         prog.event(status="interrupted" if prog.cancelled.is_set() else "incomplete")
         raise
@@ -125,7 +126,7 @@ def analyze(base: Path | list[Path], output: Path, cfg: Config, sheet: str | Non
 
 
 def _analyze(bases: list[Path], output: Path, cfg: Config, sheet: str | None, simulated: Path | None, redo: bool, prog: Progress,
-              t0: float, name: str | None, reuse_other_models: bool = False) -> tuple[Path, Path]:
+              t0: float, name: str | None, reuse_other_models: bool = False, case_name: str = "") -> tuple[Path, Path]:
     records = load_inputs(bases, sheet)
     phase_list, supplier_list = phases(records), suppliers(records)
     prices = has_prices(records)
@@ -185,7 +186,7 @@ def _analyze(bases: list[Path], output: Path, cfg: Config, sheet: str | None, si
     for phase in phase_list:  # consolidação em ordem fixa: numeração dos grupos é estável entre execuções
         cons.phase(phase, results[phase])
     final_name = result_name_for(bases, name)
-    analysis = cons.result(" + ".join(b.name for b in bases), model, final_name, [b.name for b in bases])
+    analysis = cons.result(" + ".join(b.name for b in bases), model, final_name, [b.name for b in bases], case_name)
     if contingency:
         analysis.limitations.insert(0, contingency_note(contingency))
         prog.event(fallbacks=[{"phase": f, "block": b, "records": n, "mode": m, "error": e} for f, b, n, m, e in contingency])
